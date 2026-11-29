@@ -13,6 +13,7 @@ import AudioPlayer from "@/components/public/AudioPlayer";
 import EnterScreen from "@/components/public/EnterScreen";
 import { ComingSoonPanel } from "@/components/public/ComingSoonPanel";
 import { AboutCreator } from "@/components/AboutCreator";
+import { CREATOR_USERNAME } from "@/lib/brand";
 import type { PublicProfile } from "@/types";
 
 // Cada perfil vive em /<usuário>. Renderizado sob demanda a cada requisição (sem cache ISR/CDN do HTML),
@@ -119,8 +120,8 @@ export default async function ProfilePage({ params }: PageProps<"/[username]">) 
         <div className="sm:col-span-2 xl:col-span-1 xl:col-start-2 xl:row-start-1">
           <BioCard profile={profile} />
           {profile.tracks.length > 0 && <AudioPlayer tracks={profile.tracks} shuffle={profile.shuffleTracks} surface={profile.cardSurface} />}
-          {/* Sobre o criador do site; no celular vem antes dos blocos "em breve" */}
-          <AboutCreator variant="compact" />
+          {/* Sobre o criador do site, só no perfil dele; no celular vem antes dos blocos "em breve" */}
+          {profile.username.toLowerCase() === CREATOR_USERNAME && <AboutCreator variant="compact" />}
         </div>
         {/* TEMPORÁRIO: blocos "em breve" (informações de jogo e jogos favoritos) */}
         <ComingSoonPanel kind="stats" surface={profile.cardSurface} className="mx-2 xl:col-start-1 xl:row-start-1 xl:mx-0" />
