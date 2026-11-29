@@ -13,7 +13,9 @@ function contentSecurityPolicy(): string {
   const r2 = r2Domain ? `https://${r2Domain}` : "";
   const directives: Record<string, string[]> = {
     "default-src": ["'self'"],
-    "script-src": ["'self'", "'unsafe-inline'", ...(isDev ? ["'unsafe-eval'"] : [])],
+    // platform.x.com/twitter.com: widget do post de divulgação aberto pelo convite do perfil público.
+    "script-src": ["'self'", "'unsafe-inline'", "https://platform.x.com", "https://platform.twitter.com", ...(isDev ? ["'unsafe-eval'"] : [])],
+    "frame-src": ["https://platform.twitter.com", "https://platform.x.com"],
     "style-src": ["'self'", "'unsafe-inline'"],
     "img-src": ["'self'", "data:", "blob:", r2, "https://cdn.discordapp.com", "https://media.discordapp.net", "https://i.scdn.co", "https://avatars.githubusercontent.com"],
     "media-src": ["'self'", "blob:", r2],
