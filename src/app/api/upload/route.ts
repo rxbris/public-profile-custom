@@ -7,9 +7,8 @@ import { consumeRateLimit } from "@/lib/rate-limit";
 import { revalidateProfilePages } from "@/lib/revalidate";
 import {
   ALLOWED_BY_KIND,
-  MAX_BYTES,
+  maxBytesFor,
   buildObjectKey,
-  categoryOf,
   createUploadTarget,
   deleteByPublicUrl,
   deleteObject,
@@ -98,7 +97,7 @@ export async function POST(request: NextRequest) {
     if (!mime || !ALLOWED_BY_KIND[body.kind].includes(mime)) {
       return error("Tipo de arquivo não permitido para este campo.", 415);
     }
-    const maxBytes = MAX_BYTES[categoryOf(mime)];
+    const maxBytes = maxBytesFor(mime);
     if (body.size > maxBytes) {
       return error(`Arquivo excede o limite de ${Math.round(maxBytes / 1024 / 1024)} MB.`, 413);
     }
@@ -129,7 +128,7 @@ export async function POST(request: NextRequest) {
     sniffed !== null &&
     sniffed === declared &&
     ALLOWED_BY_KIND[body.kind].includes(sniffed) &&
-    object.size <= MAX_BYTES[categoryOf(sniffed)];
+    object.size <= maxBytesFor(sniffed);
 
   if (!valid) {
     await deleteObject(body.key);
@@ -169,10 +168,10 @@ export async function PUT(request: NextRequest) {
   const key = request.nextUrl.searchParams.get("key") ?? "";
   if (!isValidObjectKey(key)) return error("Chave inválida.", 400);
 
-  // Limite da categoria da própria chave (avatar/cursor: 5 MB), não o maior limite (vídeo) para tudo.
+  // Limite da categoria da própria chave (avatar/cursor: 5 MB, GIF: 50 MB), não o maior limite (vídeo) para tudo.
   const mime = mimeFromKey(key);
   if (!mime) return error("Chave inválida.", 400);
-  const maxBytes = MAX_BYTES[categoryOf(mime)];
+  const maxBytes = maxBytesFor(mime);
 
   const declaredLength = Number(request.headers.get("content-length") ?? 0);
   if (!Number.isInteger(declaredLength) || declaredLength <= 0 || declaredLength > maxBytes) {

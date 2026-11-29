@@ -21,7 +21,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { addTrack, deleteTrack, removeMedia, removeTrackCover, updateProfile, updateTrack } from "@/actions/admin";
-import { MAX_BYTES, MB, acceptFor, categoryOfFileType, mimeOfFile } from "@/lib/media-rules";
+import { MB, acceptFor, maxBytesFor, mimeOfFile } from "@/lib/media-rules";
 import { cn, formatTime } from "@/lib/utils";
 import { CURSOR_DISPLAY_PX, CustomCursor } from "@/components/public/CustomCursor";
 import { inputClass, type Notice } from "./ui";
@@ -44,12 +44,12 @@ type Media = {
   customCursorUrl: string | null;
 };
 
-const BACKGROUND_HINT = "MP4/WebM até 15 MB · JPG/PNG/WebP/GIF até 5 MB";
+const BACKGROUND_HINT = "MP4/WebM até 70 MB · GIF até 50 MB · JPG/PNG/WebP até 5 MB";
 
 
 // Limites e tipos vêm de @/lib/media-rules, o mesmo módulo que a rota /api/upload usa para validar.
 function clientLimit(file: File): number {
-  return MAX_BYTES[categoryOfFileType(mimeOfFile(file))];
+  return maxBytesFor(mimeOfFile(file));
 }
 
 /**
@@ -252,7 +252,7 @@ export default function MediaManager({
         <MediaTile
           {...tileProps("avatar", media.avatarUrl)}
           title="Avatar do perfil"
-          hint="WebP/PNG/JPG/GIF até 5 MB"
+          hint="WebP/PNG/JPG até 5 MB · GIF até 50 MB"
           aside={
             <label className="flex cursor-pointer items-center gap-2 text-[11px] text-neutral-400">
               Auréola
@@ -293,7 +293,7 @@ export default function MediaManager({
         <MediaTile
           {...tileProps("cursor", media.customCursorUrl)}
           title="Cursor personalizado"
-          hint="PNG/GIF/WebP até 5 MB (ideal 32×32)"
+          hint="PNG/WebP até 5 MB · GIF até 50 MB (ideal 32×32)"
           cursorUrl={media.customCursorUrl}
         >
           {media.customCursorUrl && (

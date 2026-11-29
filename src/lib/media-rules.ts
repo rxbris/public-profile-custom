@@ -33,10 +33,18 @@ const IMAGE: MediaMime[] = ["image/jpeg", "image/png", "image/webp", "image/gif"
 const AUDIO: MediaMime[] = ["audio/mpeg", "audio/ogg"];
 
 export const MAX_BYTES: Record<MediaCategory, number> = {
-  video: 15 * MB,
+  video: 70 * MB,
   image: 5 * MB,
   audio: 10 * MB,
 };
+
+/** GIF animado pesa bem mais que uma imagem estática: tem limite próprio, acima da categoria "image". */
+export const GIF_MAX_BYTES = 50 * MB;
+
+/** Limite de tamanho para um MIME (o mesmo no cliente e no servidor). */
+export function maxBytesFor(mime: string): number {
+  return mime === "image/gif" ? GIF_MAX_BYTES : MAX_BYTES[categoryOfFileType(mime)];
+}
 
 export const ALLOWED_BY_KIND: Record<UploadKind, MediaMime[]> = {
   background: [...VIDEO, ...IMAGE],

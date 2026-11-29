@@ -15,7 +15,7 @@ import type { UploadKind } from "@/types";
 // Regras de mídia: MIME aceitos, limites e assinaturas (magic bytes)
 // ---------------------------------------------------------------------------
 
-export { ALLOWED_BY_KIND, MAX_BYTES, categoryOf, type MediaMime } from "@/lib/media-rules";
+export { ALLOWED_BY_KIND, MAX_BYTES, categoryOf, maxBytesFor, type MediaMime } from "@/lib/media-rules";
 
 const EXTENSION: Record<MediaMime, string> = {
   "video/mp4": "mp4",
