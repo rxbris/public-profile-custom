@@ -191,6 +191,23 @@ export const assignableRoleSchema = z.enum(ASSIGNABLE_ROLES, "Privilégio invál
 
 export const adminCreateUserSchema = loginSchema.extend({ role: assignableRoleSchema }).strict();
 
+/** Troca da própria senha: exige a atual e a nova duas vezes (iguais e diferente da atual). */
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1, "Informe a senha atual.").max(128, "Senha muito longa."),
+    newPassword: loginSchema.shape.password,
+    confirmPassword: z.string(),
+  })
+  .strict()
+  .refine((d) => d.newPassword === d.confirmPassword, {
+    path: ["confirmPassword"],
+    message: "As senhas não coincidem.",
+  })
+  .refine((d) => d.newPassword !== d.currentPassword, {
+    path: ["newPassword"],
+    message: "A nova senha precisa ser diferente da atual.",
+  });
+
 export const banSchema = z
   .object({
     duration: z.enum(Object.keys(BAN_DURATIONS) as [BanDuration, ...BanDuration[]], "Duração inválida."),

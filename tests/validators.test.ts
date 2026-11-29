@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { loginSchema, profileUpdateSchema, socialLinkSchema, reorderSchema, sanitizeText, trackUpdateSchema } from "@/lib/validators";
+import { changePasswordSchema, loginSchema, profileUpdateSchema, socialLinkSchema, reorderSchema, sanitizeText, trackUpdateSchema } from "@/lib/validators";
 
 test("socialLinkSchema rejects non-https and malicious URLs", () => {
   const bad = [
@@ -81,4 +81,22 @@ test("trackUpdateSchema sanitizes text and rejects unknown keys", () => {
   assert.equal(parsed.artist, null);
   assert.equal(trackUpdateSchema.safeParse({ title: "x".repeat(61), artist: "" }).success, false);
   assert.equal(trackUpdateSchema.safeParse({ title: "a", artist: "b", audioUrl: "https://evil.com/x.mp3" }).success, false);
+});
+
+test("changePasswordSchema exige confirmação igual, nova diferente da atual e tamanho mínimo", () => {
+  const ok = { currentPassword: "antiga1", newPassword: "nova123", confirmPassword: "nova123" };
+  assert.equal(changePasswordSchema.safeParse(ok).success, true);
+
+  const mismatch = changePasswordSchema.safeParse({ ...ok, confirmPassword: "outra12" });
+  assert.equal(mismatch.success, false);
+  assert.deepEqual(mismatch.error?.issues.map((i) => i.path.join(".")), ["confirmPassword"]);
+
+  const same = changePasswordSchema.safeParse({ currentPassword: "igual12", newPassword: "igual12", confirmPassword: "igual12" });
+  assert.equal(same.success, false);
+  assert.deepEqual(same.error?.issues.map((i) => i.path.join(".")), ["newPassword"]);
+
+  assert.equal(changePasswordSchema.safeParse({ ...ok, newPassword: "123", confirmPassword: "123" }).success, false);
+  assert.equal(changePasswordSchema.safeParse({ ...ok, currentPassword: "" }).success, false);
+  // Campos extras (ex.: userId de outra conta) são recusados.
+  assert.equal(changePasswordSchema.safeParse({ ...ok, userId: "x" }).success, false);
 });

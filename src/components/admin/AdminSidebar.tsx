@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { PLATFORM_LABELS, SocialIcon } from "@/components/icons/SocialIcons";
 import { ADMIN_SECTIONS, useAdminTab, type SectionId } from "./AdminTabs";
+import { ChangePasswordButton, ChangePasswordDialog } from "./ChangePasswordButton";
 import { cn, formatNumber } from "@/lib/utils";
 
 type SidebarLink = { id: string; platform: string; label: string | null; iconName: string; isActive: boolean };
@@ -47,6 +48,7 @@ function selectAfterClose(select: () => void, close: () => void) {
 export function AdminSidebar(props: Props) {
   const [active, selectTab] = useAdminTab();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
   const mobileRef = useRef<HTMLDivElement>(null);
 
   const closeMobile = () => setMobileOpen(false);
@@ -120,6 +122,9 @@ export function AdminSidebar(props: Props) {
             <div className="max-h-[calc(100dvh-7rem)] overflow-y-auto border-t border-white/10 px-2 pt-2 pb-2">
               <SidebarBody {...props} active={active} onNavigate={(id) => selectAfterClose(() => selectTab(id), closeMobile)} />
             </div>
+            <div className="border-t border-white/10 px-2 py-2">
+              <ChangePasswordButton onClick={() => selectAfterClose(() => setPasswordOpen(true), closeMobile)} />
+            </div>
             <ViewsFooter views={props.views} />
           </div>
         </div>
@@ -139,9 +144,15 @@ export function AdminSidebar(props: Props) {
           <div className="flex-1 overflow-y-auto px-3 pb-3 [scrollbar-width:thin]">
             <SidebarBody {...props} active={active} onNavigate={selectTab} />
           </div>
+          <div className="border-t border-white/10 px-3 py-2">
+            <ChangePasswordButton onClick={() => setPasswordOpen(true)} />
+          </div>
           <ViewsFooter views={props.views} />
         </div>
       </aside>
+
+      {/* Fora do menu mobile: ele fica inert quando fechado e levaria o diálogo junto */}
+      <ChangePasswordDialog open={passwordOpen} onClose={() => setPasswordOpen(false)} />
     </>
   );
 }
