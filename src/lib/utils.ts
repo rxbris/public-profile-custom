@@ -46,11 +46,3 @@ export function clamp(n: number, min: number, max: number): number {
   return Math.min(Math.max(n, min), max);
 }
 
-/**
- * Valor CSS `cursor` para uma imagem personalizada. `encodeURI` não codifica ( ) ' — que poderiam
- * fechar o `url("...")` antes da hora —, então eles (e aspas/barra invertida) são escapados também.
- */
-export function cursorStyle(url: string): string {
-  const safe = encodeURI(url).replace(/[()'"\\]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`);
-  return `url("${safe}") 4 4, auto`;
-}

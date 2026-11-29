@@ -21,8 +21,9 @@ import {
   XCircle,
 } from "lucide-react";
 import { addTrack, deleteTrack, removeMedia, removeTrackCover, updateProfile, updateTrack } from "@/actions/admin";
-import { MAX_BYTES, MAX_CURSOR_PX, MB, acceptFor, categoryOfFileType, mimeOfFile } from "@/lib/media-rules";
-import { cn, cursorStyle, formatTime } from "@/lib/utils";
+import { MAX_BYTES, MB, acceptFor, categoryOfFileType, mimeOfFile } from "@/lib/media-rules";
+import { cn, formatTime } from "@/lib/utils";
+import { CURSOR_DISPLAY_PX, CustomCursor } from "@/components/public/CustomCursor";
 import { inputClass, type Notice } from "./ui";
 import { AppearanceEditors } from "./CardAppearance";
 import { BackgroundEffect } from "@/components/public/BackgroundEffect";
@@ -52,19 +53,31 @@ function clientLimit(file: File): number {
 }
 
 /**
- * Navegadores ignoram em silêncio cursores maiores que 128×128 px: avisa antes de enviar.
- * Retorna a mensagem de erro, ou null se a imagem serve (ou não deu para medir — o servidor valida o tipo).
+ * PNG de cursor maior que 32×32 é reduzido (mantendo a proporção) antes do envio: assim o perfil
+ * usa o cursor nativo do sistema, sem atraso. GIF/WebP vão como estão para não perder a animação.
+ * Se não der para processar, envia o original (o perfil limita a 32 px na exibição de qualquer jeito).
  */
-async function cursorSizeError(file: File): Promise<string | null> {
+async function shrinkCursor(file: File): Promise<File> {
+  if (mimeOfFile(file) !== "image/png") return file;
   try {
     const bitmap = await createImageBitmap(file);
-    const { width, height } = bitmap;
+    const scale = Math.min(1, CURSOR_DISPLAY_PX / Math.max(bitmap.width, bitmap.height));
+    if (scale === 1) {
+      bitmap.close();
+      return file;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return file;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     bitmap.close();
-    return width > MAX_CURSOR_PX || height > MAX_CURSOR_PX
-      ? `O cursor deve ter no máximo ${MAX_CURSOR_PX}×${MAX_CURSOR_PX} px (esta imagem tem ${width}×${height}); maiores que isso os navegadores ignoram.`
-      : null;
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+    return blob ? new File([blob], file.name.replace(/\.[^.]*$/, "") + ".png", { type: "image/png" }) : file;
   } catch {
-    return null;
+    return file;
   }
 }
 
@@ -112,18 +125,12 @@ function useUploader(onDone: () => void) {
   const [progress, setProgress] = useState<Record<string, number | undefined>>({});
   const [notice, setNotice] = useState<Record<string, Notice>>({});
 
-  const upload = async (slot: string, kind: UploadKind, file: File, trackId?: string) => {
+  const upload = async (slot: string, kind: UploadKind, original: File, trackId?: string) => {
     setNotice((n) => ({ ...n, [slot]: null }));
+    const file = kind === "cursor" ? await shrinkCursor(original) : original;
     if (file.size > clientLimit(file)) {
       setNotice((n) => ({ ...n, [slot]: { kind: "error", text: `Arquivo excede ${clientLimit(file) / MB} MB.` } }));
       return;
-    }
-    if (kind === "cursor") {
-      const sizeError = await cursorSizeError(file);
-      if (sizeError) {
-        setNotice((n) => ({ ...n, [slot]: { kind: "error", text: sizeError } }));
-        return;
-      }
     }
     setProgress((p) => ({ ...p, [slot]: 0 }));
     try {
@@ -361,6 +368,7 @@ function MediaTile({
   children?: ReactNode;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const tileRef = useRef<HTMLDivElement>(null);
   const uploading = progress !== undefined;
   const hasMedia = Boolean(children);
 
@@ -372,9 +380,11 @@ function MediaTile({
       </div>
 
       <div
+        ref={tileRef}
         className="group relative aspect-[9/4] overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03] transition hover:border-white/25"
-        style={cursorUrl ? { cursor: cursorStyle(cursorUrl) } : undefined}
       >
+        {/* Prévia: o cursor enviado aparece ao passar o mouse sobre o quadro */}
+        {cursorUrl && <CustomCursor url={cursorUrl} scopeRef={tileRef} />}
         <FileTriggerInput inputRef={inputRef} kind={kind} label={`Arquivo para ${title}`} onFile={onFile} />
 
         {/* Área clicável inteira: envia ou troca o arquivo */}
@@ -386,7 +396,6 @@ function MediaTile({
           title={onOpen ? `Gerenciar ${title.toLowerCase()} · ${hint}` : `${hasMedia ? "Trocar" : "Enviar"} ${title.toLowerCase()} · ${hint}`}
           aria-label={onOpen ? `Gerenciar ${title.toLowerCase()}` : `${hasMedia ? "Trocar" : "Enviar"} ${title.toLowerCase()}`}
           className="absolute inset-0 size-full disabled:cursor-not-allowed"
-          style={cursorUrl ? { cursor: "inherit" } : undefined}
         >
           {hasMedia ? (
             <span className="block size-full">{children}</span>

@@ -46,9 +46,6 @@ export const ALLOWED_BY_KIND: Record<UploadKind, MediaMime[]> = {
   cursor: ["image/png", "image/gif", "image/webp"],
 };
 
-/** Navegadores ignoram cursores CSS maiores que 128×128 px. */
-export const MAX_CURSOR_PX = 128;
-
 export function categoryOf(mime: MediaMime): MediaCategory {
   return mime.startsWith("video/") ? "video" : mime.startsWith("image/") ? "image" : "audio";
 }

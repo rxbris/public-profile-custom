@@ -391,3 +391,28 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Convite "faça o seu" do perfil público (CreateYoursPopup): um pulo a cada 2 s, depois parado. */
+@keyframes cta-hop {
+  0%,
+  36%,
+  100% {
+    transform: translateY(0);
+  }
+  12% {
+    transform: translateY(-14px);
+  }
+  24% {
+    transform: translateY(0);
+  }
+  30% {
+    transform: translateY(-4px);
+  }
+}
+
+/* Cursor personalizado (CustomCursor): a imagem estática vira o cursor nativo (--custom-cursor);
+   sem a variável, o cursor do sistema some e a imagem que segue o mouse o substitui. */
+.custom-cursor,
+.custom-cursor * {
+  cursor: var(--custom-cursor, none) !important;
+}

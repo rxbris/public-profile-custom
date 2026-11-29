@@ -3,7 +3,6 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { prisma } from "@/lib/db";
 import { notBannedWhere } from "@/lib/roles";
-import { cursorStyle } from "@/lib/utils";
 import { isBackgroundEffect } from "@/lib/background-effects";
 import { sanitizeBadges } from "@/lib/badges";
 import { isDisplayNameEffect, isDisplayNameFont } from "@/lib/display-name";
@@ -13,6 +12,8 @@ import AudioPlayer from "@/components/public/AudioPlayer";
 import EnterScreen from "@/components/public/EnterScreen";
 import { ComingSoonPanel } from "@/components/public/ComingSoonPanel";
 import { AboutCreator } from "@/components/AboutCreator";
+import { CustomCursor } from "@/components/public/CustomCursor";
+import { CreateYoursPopup } from "@/components/public/CreateYoursPopup";
 import { CREATOR_USERNAME } from "@/lib/brand";
 import type { PublicProfile } from "@/types";
 
@@ -105,10 +106,9 @@ export default async function ProfilePage({ params }: PageProps<"/[username]">) 
   if (!profile) notFound();
 
   return (
-    <main
-      className="relative flex min-h-dvh flex-col items-center justify-center px-0 pt-24 pb-10"
-      style={profile.customCursorUrl ? { cursor: cursorStyle(profile.customCursorUrl) } : undefined}
-    >
+    <main className="relative flex min-h-dvh flex-col items-center justify-center px-0 pt-24 pb-10">
+      {/* Cursor do dono: imagem de até 32×32 que segue o mouse (anima GIF/WebP) */}
+      {profile.customCursorUrl && <CustomCursor url={profile.customCursorUrl} />}
       <BackgroundMedia
         type={profile.backgroundType}
         url={profile.backgroundUrl}
@@ -129,6 +129,8 @@ export default async function ProfilePage({ params }: PageProps<"/[username]">) 
       </div>
       {/* Só existe quando há música: o clique de entrada é o que libera o som no navegador. */}
       {profile.tracks.length > 0 && <EnterScreen />}
+      {/* Convite para visitantes criarem a própria página (leva à página inicial) */}
+      <CreateYoursPopup />
     </main>
   );
 }
