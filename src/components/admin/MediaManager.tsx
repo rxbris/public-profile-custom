@@ -44,7 +44,7 @@ type Media = {
   customCursorUrl: string | null;
 };
 
-const BACKGROUND_HINT = "MP4/WebM até 70 MB · GIF até 50 MB · JPG/PNG/WebP até 5 MB";
+const BACKGROUND_HINT = "MP4/WebM até 30 MB · JPG/PNG/WebP/GIF até 20 MB";
 
 
 // Limites e tipos vêm de @/lib/media-rules, o mesmo módulo que a rota /api/upload usa para validar.
@@ -252,7 +252,7 @@ export default function MediaManager({
         <MediaTile
           {...tileProps("avatar", media.avatarUrl)}
           title="Avatar do perfil"
-          hint="WebP/PNG/JPG até 5 MB · GIF até 50 MB"
+          hint="WebP/PNG/JPG/GIF até 20 MB"
           aside={
             <label className="flex cursor-pointer items-center gap-2 text-[11px] text-neutral-400">
               Auréola
@@ -293,7 +293,7 @@ export default function MediaManager({
         <MediaTile
           {...tileProps("cursor", media.customCursorUrl)}
           title="Cursor personalizado"
-          hint="PNG/WebP até 5 MB · GIF até 50 MB (ideal 32×32)"
+          hint="PNG/GIF/WebP até 20 MB (ideal 32×32)"
           cursorUrl={media.customCursorUrl}
         >
           {media.customCursorUrl && (

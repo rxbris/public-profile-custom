@@ -332,7 +332,7 @@ A arquitetura do sistema adota o princípio de defesa em profundidade, combinand
 * **Arquivo:** `src/lib/storage.ts`
 * **Mecanismos de Segurança:**
   * `sniffMime(buffer)`: Lê os números mágicos (*magic bytes*) no cabeçalho do arquivo para identificar o MIME real, impedindo que scripts executáveis sejam enviados mascarados com extensão de imagem.
-  * `MAX_BYTES` (em `src/lib/media-rules.ts`, compartilhado com o painel): limites por categoria — 70 MB para vídeos, 10 MB para áudios e 5 MB para imagens (inclui avatar, capa e cursor), com exceção de GIF, que tem limite próprio de 50 MB (`GIF_MAX_BYTES`, aplicado via `maxBytesFor`; cursores maiores que 128×128 px são recusados no navegador antes do envio).
+  * `MAX_BYTES` (em `src/lib/media-rules.ts`, compartilhado com o painel): limites por categoria, aplicados via `maxBytesFor` — 30 MB para vídeos, 10 MB para áudios e 20 MB para imagens, GIF incluso (avatar, capa e cursor; cursores maiores que 128×128 px são recusados no navegador antes do envio).
   * `ALLOWED_BY_KIND`: Lista branca de MIME types aceitos por finalidade de mídia.
   * MP4 exige caixa `ftyp` com tamanho plausível e *brand* conhecida; MP3 sem ID3 exige cabeçalho de frame MPEG válido (versão, camada, bitrate e sample rate).
 

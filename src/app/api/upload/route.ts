@@ -168,7 +168,7 @@ export async function PUT(request: NextRequest) {
   const key = request.nextUrl.searchParams.get("key") ?? "";
   if (!isValidObjectKey(key)) return error("Chave inválida.", 400);
 
-  // Limite da categoria da própria chave (avatar/cursor: 5 MB, GIF: 50 MB), não o maior limite (vídeo) para tudo.
+  // Limite da categoria da própria chave (imagens: 20 MB), não o maior limite (vídeo) para tudo.
   const mime = mimeFromKey(key);
   if (!mime) return error("Chave inválida.", 400);
   const maxBytes = maxBytesFor(mime);
