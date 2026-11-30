@@ -14,7 +14,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, CircleQuestionMark, Loader2, RotateCcw, Undo2, XCircle } from "lucide-react";
+import { CheckCircle2, CircleQuestionMark, Info, Loader2, RotateCcw, Undo2, XCircle } from "lucide-react";
 import { updateProfile } from "@/actions/admin";
 import {
   CARD_BG_DEFAULT,
@@ -218,6 +218,7 @@ function CardEditor({
         onChange={(blur) => set({ blur })}
         disabled={disabled}
       />
+      <LiteBlurNote />
       <ColorField
         label="Cor de fundo"
         hint="Cor do fundo do card, do player, das informações de jogo e dos jogos favoritos. A opacidade acima define o quanto ela aparece."
@@ -295,6 +296,7 @@ function PresenceEditor({
         onChange={(blur) => set({ blur })}
         disabled={disabled}
       />
+      <LiteBlurNote />
       <ColorField
         label="Cor de fundo"
         hint="Cor do fundo da caixa do Discord. A opacidade acima define o quanto ela aparece."
@@ -976,5 +978,32 @@ function PresencePreview({ surface }: { surface: PresenceSurface }) {
       </span>
       <span className="size-9 shrink-0 rounded-md bg-white/10" />
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Aviso do modo leve
+// ---------------------------------------------------------------------------
+
+const noSubscribe = () => () => {};
+const readLite = () => document.documentElement.hasAttribute("data-lite");
+
+/**
+ * Com o modo leve ativo neste navegador (html[data-lite], definido no layout raiz), o desfoque é desligado
+ * em todo o site, inclusive na prévia. Explica que a configuração foi salva e que visitantes a veem.
+ */
+function LiteBlurNote() {
+  const lite = useSyncExternalStore(noSubscribe, readLite, () => false);
+  if (!lite) return null;
+  return (
+    <p className="-mt-1 flex items-start gap-2 rounded-2xl border border-sky-300/15 bg-sky-300/[0.06] px-3.5 py-2.5 text-xs leading-relaxed text-sky-100/90">
+      <Info className="mt-0.5 size-3.5 shrink-0 text-sky-300" aria-hidden />
+      <span>
+        O desfoque está desativado neste navegador para deixar o site mais leve, por isso pode não aparecer na prévia.
+        Isso acontece em aparelhos com poucos recursos ou em navegadores que escondem informações do aparelho por
+        privacidade (como Brave ou Opera). Sua configuração é salva normalmente e quem visitar seu perfil de outro
+        aparelho verá o desfoque.
+      </span>
+    </p>
   );
 }
