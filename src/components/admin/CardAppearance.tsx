@@ -14,7 +14,6 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { AnimatePresence, motion } from "framer-motion";
 import { CheckCircle2, CircleQuestionMark, Loader2, RotateCcw, Undo2, XCircle } from "lucide-react";
 import { updateProfile } from "@/actions/admin";
 import {
@@ -344,74 +343,64 @@ function SaveBar({
     () => true,
     () => false,
   );
-  if (!mounted) return null;
+  if (!mounted || !state) return null;
   return createPortal(
-    <AnimatePresence>
-      {state && (
-        <motion.div
-          key="save-bar"
-          role="region"
-          aria-label="Modificações não salvas"
-          initial={{ y: 96, opacity: 0, scale: 0.96 }}
-          animate={{ y: 0, opacity: 1, scale: 1 }}
-          exit={{ y: 96, opacity: 0, transition: { duration: 0.2, ease: "easeIn" } }}
-          transition={{ type: "spring", stiffness: 520, damping: 16, mass: 0.9 }}
-          // Celular: tudo numa linha (texto numa coluna que pode quebrar, botões compactos).
-          // A partir de sm: tamanho cheio.
-          className="fixed inset-x-3 bottom-3 z-50 mx-auto flex w-fit max-w-[calc(100%-1.5rem)] items-center justify-center gap-x-2 rounded-[1.75rem] border border-white/10 bg-neutral-950/85 py-2 pr-2 pl-3.5 shadow-2xl shadow-black/60 backdrop-blur-xl sm:inset-x-4 sm:bottom-7 sm:max-w-[calc(100%-2rem)] sm:gap-x-5 sm:rounded-[2.1rem] sm:py-3 sm:pr-3 sm:pl-6"
-        >
-          <p
-            role="status"
-            className="flex min-w-0 items-center gap-1.5 text-[12px] leading-snug text-neutral-200 sm:gap-2.5 sm:text-[17px]"
+    <div
+      role="region"
+      aria-label="Modificações não salvas"
+      // Celular: tudo numa linha (texto numa coluna que pode quebrar, botões compactos). A partir de sm: tamanho cheio.
+      className="fixed inset-x-3 bottom-3 z-50 mx-auto flex w-fit max-w-[calc(100%-1.5rem)] items-center justify-center gap-x-2 rounded-[1.75rem] border border-white/10 bg-neutral-950/90 py-2 pr-2 pl-3.5 shadow-2xl shadow-black/60 backdrop-blur-md sm:inset-x-4 sm:bottom-7 sm:max-w-[calc(100%-2rem)] sm:gap-x-5 sm:rounded-[2.1rem] sm:py-3 sm:pr-3 sm:pl-6 motion-safe:animate-[save-bar-in_520ms_cubic-bezier(0.34,1.56,0.64,1)]"
+    >
+      <p
+        role="status"
+        className="flex min-w-0 items-center gap-1.5 text-[12px] leading-snug text-neutral-200 sm:gap-2.5 sm:text-[17px]"
+      >
+        {state === "ok" ? (
+          <>
+            <CheckCircle2 className="size-4 shrink-0 text-emerald-300 sm:size-5" aria-hidden />
+            {message}
+          </>
+        ) : state === "error" ? (
+          <>
+            <XCircle className="size-4 shrink-0 text-red-300 sm:size-5" aria-hidden />
+            <span className="text-red-200">{message}</span>
+          </>
+        ) : (
+          <>
+            <span className="relative flex size-2 shrink-0 sm:size-2.5">
+              <span className="absolute inset-0 animate-ping rounded-full bg-amber-300/60" />
+              <span className="relative size-2 rounded-full bg-amber-300 sm:size-2.5" />
+            </span>
+            Você tem algumas modificações não salvas, deseja salvar?
+          </>
+        )}
+      </p>
+      {showActions && (
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            onClick={onDiscard}
+            disabled={state === "saving"}
+            aria-label="Redefinir"
+            title="Redefinir"
+            className={cn(secondaryButton, "size-9 p-0 sm:size-auto sm:px-5 sm:py-2.5 sm:text-[17px]")}
           >
-            {state === "ok" ? (
-              <>
-                <CheckCircle2 className="size-4 shrink-0 text-emerald-300 sm:size-5" aria-hidden />
-                {message}
-              </>
-            ) : state === "error" ? (
-              <>
-                <XCircle className="size-4 shrink-0 text-red-300 sm:size-5" aria-hidden />
-                <span className="text-red-200">{message}</span>
-              </>
-            ) : (
-              <>
-                <span className="relative flex size-2 shrink-0 sm:size-2.5">
-                  <span className="absolute inset-0 animate-ping rounded-full bg-amber-300/60" />
-                  <span className="relative size-2 rounded-full bg-amber-300 sm:size-2.5" />
-                </span>
-                Você tem algumas modificações não salvas, deseja salvar?
-              </>
-            )}
-          </p>
-          {showActions && (
-            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-              <button
-                type="button"
-                onClick={onDiscard}
-                disabled={state === "saving"}
-                aria-label="Redefinir"
-                title="Redefinir"
-                className={cn(secondaryButton, "size-9 p-0 sm:size-auto sm:px-5 sm:py-2.5 sm:text-[17px]")}
-              >
-                <Undo2 className="size-4 sm:size-5" aria-hidden />
-                {/* No celular fica só o ícone */}
-                <span className="hidden sm:inline">Redefinir</span>
-              </button>
-              <button
-                type="button"
-                onClick={onSave}
-                disabled={state === "saving"}
-                className={cn(primaryButton, "px-3.5 py-2 text-[13px] sm:px-5 sm:py-2.5 sm:text-[17px]")}
-              >
-                {state === "saving" && <Loader2 className="size-4 animate-spin sm:size-5" aria-hidden />}
-                Salvar
-              </button>
-            </div>
-          )}
-        </motion.div>
+            <Undo2 className="size-4 sm:size-5" aria-hidden />
+            {/* No celular fica só o ícone */}
+            <span className="hidden sm:inline">Redefinir</span>
+          </button>
+          <button
+            type="button"
+            onClick={onSave}
+            disabled={state === "saving"}
+            className={cn(primaryButton, "px-3.5 py-2 text-[13px] sm:px-5 sm:py-2.5 sm:text-[17px]")}
+          >
+            {state === "saving" && <Loader2 className="size-4 animate-spin sm:size-5" aria-hidden />}
+            Salvar
+          </button>
+        </div>
       )}
-    </AnimatePresence>,
+    </div>,
     document.body,
   );
 }
@@ -472,11 +461,31 @@ function EditorShell({
  */
 function useDrag(ref: RefObject<HTMLElement | null>, onMove: (x: number, y: number) => void, disabled?: boolean) {
   const [dragging, setDragging] = useState(false);
-  const at = (e: React.PointerEvent) => {
+  const rafRef = useRef(0);
+  const coordsRef = useRef<{ x: number; y: number } | null>(null);
+  const latestOnMove = useRef(onMove);
+  useEffect(() => {
+    latestOnMove.current = onMove;
+  });
+  useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
+
+  const applyAt = (clientX: number, clientY: number) => {
     const r = ref.current?.getBoundingClientRect();
     if (!r || r.width === 0 || r.height === 0) return;
-    onMove(clamp((e.clientX - r.left) / r.width, 0, 1), clamp((e.clientY - r.top) / r.height, 0, 1));
+    latestOnMove.current(clamp((clientX - r.left) / r.width, 0, 1), clamp((clientY - r.top) / r.height, 0, 1));
   };
+
+  const stop = () => {
+    cancelAnimationFrame(rafRef.current);
+    rafRef.current = 0;
+    if (coordsRef.current) {
+      const { x, y } = coordsRef.current;
+      coordsRef.current = null;
+      applyAt(x, y);
+    }
+    setDragging(false);
+  };
+
   return {
     dragging,
     handlers: {
@@ -486,14 +495,23 @@ function useDrag(ref: RefObject<HTMLElement | null>, onMove: (x: number, y: numb
         e.currentTarget.setPointerCapture(e.pointerId);
         e.currentTarget.focus();
         setDragging(true);
-        at(e);
+        applyAt(e.clientX, e.clientY);
       },
       onPointerMove: (e: ReactPointerEvent<HTMLElement>) => {
-        if (dragging) at(e);
+        if (!dragging) return;
+        coordsRef.current = { x: e.clientX, y: e.clientY };
+        if (rafRef.current) return;
+        rafRef.current = requestAnimationFrame(() => {
+          rafRef.current = 0;
+          if (!coordsRef.current) return;
+          const { x, y } = coordsRef.current;
+          coordsRef.current = null;
+          applyAt(x, y);
+        });
       },
-      onPointerUp: () => setDragging(false),
-      onPointerCancel: () => setDragging(false),
-      onLostPointerCapture: () => setDragging(false),
+      onPointerUp: stop,
+      onPointerCancel: stop,
+      onLostPointerCapture: stop,
     },
   };
 }
@@ -783,18 +801,13 @@ function ColorPicker({
         style={{ backgroundColor: value }}
       />
 
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            id={dialogId}
-            role="dialog"
-            aria-label={`Paleta: ${label}`}
-            initial={{ opacity: 0, y: -6, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -6, scale: 0.96, transition: { duration: 0.12 } }}
-            transition={{ type: "spring", stiffness: 520, damping: 30 }}
-            className="absolute top-full left-0 z-40 mt-3 w-60 origin-top-left rounded-3xl border border-white/10 bg-neutral-950/95 p-3 shadow-2xl shadow-black/60 backdrop-blur-xl"
-          >
+      {open && (
+        <div
+          id={dialogId}
+          role="dialog"
+          aria-label={`Paleta: ${label}`}
+          className="absolute top-full left-0 z-40 mt-3 w-60 origin-top-left rounded-3xl border border-white/10 bg-neutral-950/95 p-3 shadow-2xl shadow-black/60 backdrop-blur-md motion-safe:animate-[dialog-in_160ms_ease-out]"
+        >
             {/* Saturação (x) e brilho (y) */}
             <div
               ref={svRef}
@@ -848,13 +861,12 @@ function ColorPicker({
               ))}
             </div>
 
-            <p className="mt-3 flex items-center justify-between font-mono text-[11px] text-neutral-500 uppercase">
-              <span>{label}</span>
-              <span className="text-neutral-300">{value}</span>
-            </p>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          <p className="mt-3 flex items-center justify-between font-mono text-[11px] text-neutral-500 uppercase">
+            <span>{label}</span>
+            <span className="text-neutral-300">{value}</span>
+          </p>
+        </div>
+      )}
     </div>
   );
 }
@@ -865,18 +877,48 @@ function ColorPicker({
 
 /** Fundo da prévia: o plano de fundo do próprio usuário (ou um degradê, se não houver). */
 function PreviewStage({ background, children }: { background: Background; children: ReactNode }) {
+  const stageRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const isVideo = Boolean(background.url && background.type === "VIDEO");
+
+  // Só reproduz o vídeo da prévia quando ela está visível na tela (pausa em abas ocultas ou fora da viewport).
+  useEffect(() => {
+    const stage = stageRef.current;
+    const video = videoRef.current;
+    if (!isVideo || !stage || !video) return;
+    let inView = true;
+    const syncPlay = () => {
+      if (inView && !document.hidden) void video.play().catch(() => undefined);
+      else video.pause();
+    };
+    const observer = new IntersectionObserver(
+      (entries) => {
+        inView = entries[0]?.isIntersecting ?? true;
+        syncPlay();
+      },
+      { threshold: 0.05 },
+    );
+    observer.observe(stage);
+    document.addEventListener("visibilitychange", syncPlay);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", syncPlay);
+    };
+  }, [isVideo, background.url]);
+
   return (
     <div
+      ref={stageRef}
       aria-label="Prévia"
       role="img"
       className="relative flex min-h-[260px] flex-col items-center justify-center gap-2 overflow-hidden rounded-xl border border-white/10 bg-gradient-to-br from-amber-500/40 via-fuchsia-600/30 to-sky-600/40 p-5"
     >
       {background.url &&
-        (background.type === "VIDEO" ? (
-          <video src={background.url} muted loop autoPlay playsInline className="absolute inset-0 size-full object-cover" />
+        (isVideo ? (
+          <video ref={videoRef} src={background.url} muted loop playsInline preload="metadata" className="absolute inset-0 size-full object-cover" />
         ) : (
           // eslint-disable-next-line @next/next/no-img-element -- preview de mídia do usuário
-          <img src={background.url} alt="" className="absolute inset-0 size-full object-cover" />
+          <img src={background.url} alt="" decoding="async" className="absolute inset-0 size-full object-cover" />
         ))}
       {children}
     </div>

@@ -48,6 +48,7 @@ function selectAfterClose(select: () => void, close: () => void) {
 export function AdminSidebar(props: Props) {
   const [active, selectTab] = useAdminTab();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [mobileMounted, setMobileMounted] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const mobileRef = useRef<HTMLDivElement>(null);
 
@@ -65,7 +66,7 @@ export function AdminSidebar(props: Props) {
       <div
         ref={mobileRef}
         className={cn(
-          "fixed top-4 left-4 z-[60] overflow-hidden border border-white/10 bg-neutral-950/80 shadow-2xl shadow-black/40 backdrop-blur-xl transition-[width,border-radius] duration-300 ease-out lg:hidden",
+          "fixed top-4 left-4 z-[60] overflow-hidden border border-white/10 bg-neutral-950/85 shadow-2xl shadow-black/40 backdrop-blur-md transition-[width,border-radius] duration-300 ease-out lg:hidden",
           mobileOpen ? "w-[min(20rem,calc(100vw-2rem))] rounded-[1.75rem]" : "w-[42px] rounded-[21px]",
         )}
       >
@@ -81,7 +82,10 @@ export function AdminSidebar(props: Props) {
             aria-expanded={mobileOpen}
             aria-controls="painel-menu-mobile"
             aria-label={mobileOpen ? "Fechar menu" : "Abrir menu"}
-            onClick={() => setMobileOpen((v) => !v)}
+            onClick={() => {
+              setMobileMounted(true);
+              setMobileOpen((v) => !v);
+            }}
             className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/15"
           >
             {/* Ícones sobrepostos que trocam com rotação suave */}
@@ -109,7 +113,7 @@ export function AdminSidebar(props: Props) {
           </span>
         </div>
 
-        {/* Corpo: a altura anima de 0fr para 1fr; inert quando fechado */}
+        {/* Corpo: só monta após a 1ª abertura no mobile para não duplicar o DOM no desktop */}
         <div
           id="painel-menu-mobile"
           inert={!mobileOpen}
@@ -118,21 +122,23 @@ export function AdminSidebar(props: Props) {
             mobileOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
           )}
         >
-          <div className="min-h-0 overflow-hidden">
-            <div className="max-h-[calc(100dvh-7rem)] overflow-y-auto border-t border-white/10 px-2 pt-2 pb-2">
-              <SidebarBody {...props} active={active} onNavigate={(id) => selectAfterClose(() => selectTab(id), closeMobile)} />
+          {mobileMounted && (
+            <div className="min-h-0 overflow-hidden">
+              <div className="max-h-[calc(100dvh-7rem)] overflow-y-auto border-t border-white/10 px-2 pt-2 pb-2">
+                <SidebarBody {...props} active={active} onNavigate={(id) => selectAfterClose(() => selectTab(id), closeMobile)} />
+              </div>
+              <div className="border-t border-white/10 px-2 py-2">
+                <ChangePasswordButton onClick={() => selectAfterClose(() => setPasswordOpen(true), closeMobile)} />
+              </div>
+              <ViewsFooter views={props.views} />
             </div>
-            <div className="border-t border-white/10 px-2 py-2">
-              <ChangePasswordButton onClick={() => selectAfterClose(() => setPasswordOpen(true), closeMobile)} />
-            </div>
-            <ViewsFooter views={props.views} />
-          </div>
+          )}
         </div>
       </div>
 
       {/* Desktop: sidebar fixa ao lado do conteúdo */}
       <aside className="sticky top-4 hidden h-[calc(100dvh-2rem)] w-64 shrink-0 lg:block">
-        <div className="flex h-full flex-col rounded-[1.75rem] border border-white/10 bg-neutral-950/70 shadow-2xl shadow-black/40 backdrop-blur-xl">
+        <div className="flex h-full flex-col rounded-[1.75rem] border border-white/10 bg-neutral-950/80 shadow-2xl shadow-black/40 backdrop-blur-md">
           <div className="flex items-center gap-2.5 px-5 pt-5 pb-4">
             <Link href="/" aria-label={`${BRAND_NAME}, página inicial`}>
               <Image src="/logo.png" alt={BRAND_NAME} width={743} height={158} className="h-6 w-auto" />

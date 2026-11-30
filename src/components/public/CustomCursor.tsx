@@ -73,22 +73,41 @@ export function CustomCursor({ url, scopeRef }: { url: string; scopeRef?: RefObj
 
     const img = imgRef.current;
     if (!img) return;
-    const move = (e: PointerEvent) => {
-      if (e.pointerType !== "mouse") return;
-      img.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0)`;
+    let raf = 0;
+    let latestX = 0;
+    let latestY = 0;
+    let dirty = false;
+    const flush = () => {
+      raf = 0;
+      if (!dirty) return;
+      dirty = false;
+      img.style.transform = `translate3d(${latestX}px, ${latestY}px, 0)`;
       if (img.style.opacity !== "1") img.style.opacity = "1";
     };
+    const move = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse") return;
+      latestX = e.clientX;
+      latestY = e.clientY;
+      dirty = true;
+      if (!raf) raf = requestAnimationFrame(flush);
+    };
     const hide = () => {
+      dirty = false;
+      if (raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
       img.style.opacity = "0";
     };
-    // pointerrawupdate (Chrome/Edge) chega assim que o mouse se move, sem esperar o próximo quadro.
+    // pointerrawupdate (Chrome/Edge) captura a posição mais recente, aplicada 1x por quadro via rAF.
     const moveEvent = "onpointerrawupdate" in window ? "pointerrawupdate" : "pointermove";
-    scope.addEventListener(moveEvent, move as EventListener);
+    scope.addEventListener(moveEvent, move as EventListener, { passive: true });
     scope.addEventListener("pointerleave", hide);
     // Página inteira: o mouse saindo da janela não dispara pointerleave em todo navegador.
     document.addEventListener("mouseleave", hide);
     window.addEventListener("blur", hide);
     return () => {
+      if (raf) cancelAnimationFrame(raf);
       scope.classList.remove("custom-cursor");
       scope.removeEventListener(moveEvent, move as EventListener);
       scope.removeEventListener("pointerleave", hide);

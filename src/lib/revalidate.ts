@@ -1,12 +1,21 @@
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 
 /**
- * Invalida as páginas afetadas por uma alteração de perfil.
+ * Invalida as páginas e os caches de dados afetados por uma alteração de perfil.
  * A rota pública fica no route group (public), então o caminho do arquivo precisa incluí-lo
  * (revalidatePath("/[username]", "page") geraria uma tag que não casa com nenhuma rota).
  */
 export function revalidateProfilePages(username?: string | null): void {
   revalidatePath("/(public)/[username]", "page");
-  if (username) revalidatePath(`/${username}`);
+  if (username) {
+    const normalized = username.toLowerCase();
+    revalidatePath(`/${username}`);
+    revalidatePath(`/${normalized}`);
+    revalidateTag(`profile:${normalized}`, { expire: 0 });
+  } else {
+    revalidateTag("profiles", { expire: 0 });
+  }
+  revalidateTag("landing-example", { expire: 0 });
+  revalidatePath("/");
   revalidatePath("/customize");
 }

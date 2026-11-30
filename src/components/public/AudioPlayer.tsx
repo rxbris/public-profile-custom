@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { motion } from "framer-motion";
 import { Music2, Pause, Play, SkipBack, SkipForward } from "lucide-react";
 import {
   AUDIO_PLAY_EVENT,
@@ -176,12 +175,9 @@ export default function AudioPlayer({
   const progress = duration > 0 ? (shown / duration) * 100 : 0;
 
   return (
-    <motion.section
+    <section
       aria-label="Player de música"
-      initial={{ opacity: 0, y: 16 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.6, delay: 0.15, ease: [0.22, 1, 0.36, 1] }}
-      className="mx-auto mt-4 w-[calc(100%-16px)] max-w-[668px] rounded-3xl border border-white/[0.06] px-4 pt-4 pb-3 shadow-2xl"
+      className="mx-auto mt-4 w-[calc(100%-16px)] max-w-[668px] rounded-3xl border border-white/[0.06] px-4 pt-4 pb-3 shadow-2xl motion-safe:animate-[card-in_0.45s_cubic-bezier(0.22,1,0.36,1)_0.06s_both]"
       style={cardSurfaceStyle(surface)}
     >
       <audio
@@ -205,7 +201,7 @@ export default function AudioPlayer({
         <div className="flex size-[60px] shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white/5">
           {coverUrl ? (
             // eslint-disable-next-line @next/next/no-img-element -- capa enviada pelo usuário (R2)
-            <img src={coverUrl} alt="" className="size-full object-cover" />
+            <img src={coverUrl} alt="" decoding="async" className="size-full object-cover" />
           ) : (
             <Music2 className="size-6 text-neutral-400" aria-hidden />
           )}
@@ -286,7 +282,7 @@ export default function AudioPlayer({
           <SkipForward className="size-5" strokeWidth={1.5} />
         </button>
       </div>
-    </motion.section>
+    </section>
   );
 }
 

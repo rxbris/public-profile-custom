@@ -1,6 +1,3 @@
-"use client";
-
-import { motion } from "framer-motion";
 import { Gamepad2, Trophy } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { cardSurfaceStyle, type CardSurface } from "@/lib/card-surface";
@@ -22,13 +19,10 @@ export function ComingSoonPanel({
   const Icon = stats ? Trophy : Gamepad2;
 
   return (
-    <motion.aside
+    <aside
       aria-label={stats ? "Informações de jogo (em breve)" : "Jogos favoritos (em breve)"}
-      initial={{ opacity: 0, y: 24 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.6, delay: 0.25, ease: [0.22, 1, 0.36, 1] }}
       className={cn(
-        "relative min-h-[230px] overflow-hidden xl:min-h-[320px] rounded-[27.5px] border border-white/10 p-5 shadow-2xl",
+        "relative min-h-[230px] overflow-hidden xl:min-h-[320px] rounded-[27.5px] border border-white/10 p-5 shadow-2xl motion-safe:animate-[card-in_0.45s_cubic-bezier(0.22,1,0.36,1)_0.12s_both]",
         className,
       )}
       style={cardSurfaceStyle(surface)}
@@ -43,8 +37,8 @@ export function ComingSoonPanel({
         </div>
       </header>
 
-      {/* Esqueleto do que vai aparecer aqui, apagado por trás do aviso */}
-      <div aria-hidden className="mt-5 opacity-40 blur-[1px]">
+      {/* Esqueleto estático do que vai aparecer aqui, apagado por trás do aviso */}
+      <div aria-hidden className="mt-5 opacity-40">
         {stats ? <StatsSkeleton /> : <GamesSkeleton />}
       </div>
 
@@ -56,7 +50,7 @@ export function ComingSoonPanel({
           <p className="mt-0.5 text-xs text-neutral-400">Em breve por aqui</p>
         </div>
       </div>
-    </motion.aside>
+    </aside>
   );
 }
 

@@ -4,11 +4,11 @@ import { useEffect, useOptimistic, useRef, useState, useTransition, type ReactNo
 import { useRouter } from "next/navigation";
 import {
   Check,
-  CheckCircle2,
   ChevronDown,
   FolderPen,
   WandSparkles,
   ImageUp,
+  Info,
   Loader2,
   Music,
   Music2,
@@ -18,12 +18,12 @@ import {
   Trash2,
   Upload,
   X,
-  XCircle,
 } from "lucide-react";
 import { addTrack, deleteTrack, removeMedia, removeTrackCover, updateProfile, updateTrack } from "@/actions/admin";
 import { MB, acceptFor, maxBytesFor, mimeOfFile } from "@/lib/media-rules";
 import { cn, formatTime } from "@/lib/utils";
 import { CURSOR_DISPLAY_PX, CustomCursor } from "@/components/public/CustomCursor";
+import { NoticeLine, Switch } from "./AdminControls";
 import { inputClass, type Notice } from "./ui";
 import { AppearanceEditors } from "./CardAppearance";
 import { BackgroundEffect } from "@/components/public/BackgroundEffect";
@@ -45,7 +45,8 @@ type Media = {
 };
 
 const BACKGROUND_HINT = "MP4/WebM até 30 MB · JPG/PNG/WebP/GIF até 20 MB";
-
+/** Acima disso o vídeo de fundo ainda é aceito, mas o painel avisa que vai pesar para quem visita. */
+const LIGHT_VIDEO_MB = 15;
 
 // Limites e tipos vêm de @/lib/media-rules, o mesmo módulo que a rota /api/upload usa para validar.
 function clientLimit(file: File): number {
@@ -70,12 +71,50 @@ async function shrinkCursor(file: File): Promise<File> {
     canvas.width = Math.max(1, Math.round(bitmap.width * scale));
     canvas.height = Math.max(1, Math.round(bitmap.height * scale));
     const ctx = canvas.getContext("2d");
-    if (!ctx) return file;
+    if (!ctx) {
+      bitmap.close();
+      return file;
+    }
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     bitmap.close();
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
     return blob ? new File([blob], file.name.replace(/\.[^.]*$/, "") + ".png", { type: "image/png" }) : file;
+  } catch {
+    return file;
+  }
+}
+
+/**
+ * Redimensiona e comprime avatar/capa estáticos (JPG/PNG/WebP) para WebP antes do upload:
+ * reduz arquivos de vários MB para dezenas de KB sem perda perceptível e preserva GIFs animados.
+ */
+async function optimizeImageUpload(file: File, maxDim: number): Promise<File> {
+  const mime = mimeOfFile(file);
+  if (mime !== "image/jpeg" && mime !== "image/png" && mime !== "image/webp") return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const largest = Math.max(bitmap.width, bitmap.height);
+    const scale = Math.min(1, maxDim / largest);
+    // Já está compacto e dentro das dimensões: mantém o original.
+    if (scale === 1 && file.size <= 120 * 1024) {
+      bitmap.close();
+      return file;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      bitmap.close();
+      return file;
+    }
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", 0.86));
+    if (!blob || (scale === 1 && blob.size >= file.size)) return file;
+    return new File([blob], file.name.replace(/\.[^.]*$/, "") + ".webp", { type: "image/webp" });
   } catch {
     return file;
   }
@@ -127,7 +166,12 @@ function useUploader(onDone: () => void) {
 
   const upload = async (slot: string, kind: UploadKind, original: File, trackId?: string) => {
     setNotice((n) => ({ ...n, [slot]: null }));
-    const file = kind === "cursor" ? await shrinkCursor(original) : original;
+    const file =
+      kind === "cursor"
+        ? await shrinkCursor(original)
+        : kind === "avatar" || kind === "audioCover"
+          ? await optimizeImageUpload(original, kind === "avatar" ? 512 : 320)
+          : original;
     if (file.size > clientLimit(file)) {
       setNotice((n) => ({ ...n, [slot]: { kind: "error", text: `Arquivo excede ${clientLimit(file) / MB} MB.` } }));
       return;
@@ -241,10 +285,10 @@ export default function MediaManager({
         >
           {media.backgroundUrl &&
             (media.backgroundType === "VIDEO" ? (
-              <video src={media.backgroundUrl} muted loop autoPlay playsInline className="size-full object-cover" />
+              <video src={media.backgroundUrl} muted playsInline preload="metadata" className="size-full object-cover" />
             ) : (
               // eslint-disable-next-line @next/next/no-img-element -- preview de mídia do usuário
-              <img src={media.backgroundUrl} alt="Plano de fundo atual" className="size-full object-cover" />
+              <img src={media.backgroundUrl} alt="Plano de fundo atual" decoding="async" className="size-full object-cover" />
             ))}
         </MediaTile>
 
@@ -310,25 +354,27 @@ export default function MediaManager({
         background={{ type: media.backgroundType, url: media.backgroundUrl }}
       />
 
-      <BackgroundDialog
-        open={backgroundOpen}
-        onClose={() => setBackgroundOpen(false)}
-        media={media}
-        progress={progress.background}
-        notice={notice.background ?? null}
-        disabled={!storageEnabled || pending}
-        onFile={(f) => void upload("background", "background", f)}
-        onRemove={() => remove("background")}
-      />
+      {backgroundOpen && (
+        <BackgroundDialog
+          onClose={() => setBackgroundOpen(false)}
+          media={media}
+          progress={progress.background}
+          notice={notice.background ?? null}
+          disabled={!storageEnabled || pending}
+          onFile={(f) => void upload("background", "background", f)}
+          onRemove={() => remove("background")}
+        />
+      )}
 
-      <AudioManagerDialog
-        open={audioOpen}
-        onClose={() => setAudioOpen(false)}
-        tracks={tracks}
-        shuffleTracks={shuffleTracks}
-        storageEnabled={storageEnabled}
-        uploader={uploader}
-      />
+      {audioOpen && (
+        <AudioManagerDialog
+          onClose={() => setAudioOpen(false)}
+          tracks={tracks}
+          shuffleTracks={shuffleTracks}
+          storageEnabled={storageEnabled}
+          uploader={uploader}
+        />
+      )}
     </div>
   );
 }
@@ -464,7 +510,6 @@ function TileBadge({ children }: { children: ReactNode }) {
 // ---------------------------------------------------------------------------
 
 function BackgroundDialog({
-  open,
   onClose,
   media,
   progress,
@@ -473,7 +518,6 @@ function BackgroundDialog({
   onFile,
   onRemove,
 }: {
-  open: boolean;
   onClose: () => void;
   media: Media;
   progress: number | undefined;
@@ -490,16 +534,22 @@ function BackgroundDialog({
   // Otimista: o efeito escolhido aparece na hora; volta a seguir o servidor quando a action termina.
   const [effect, setOptimisticEffect] = useOptimistic(media.backgroundEffect);
   const [effectNotice, setEffectNotice] = useState<Notice>(null);
+  // Tamanho (MB) do último vídeo escolhido, quando passa do recomendado: vira um aviso abaixo dos botões.
+  const [heavyVideoMb, setHeavyVideoMb] = useState<number | null>(null);
   const uploading = progress !== undefined;
   const hasMedia = Boolean(media.backgroundUrl);
 
-  // <dialog> nativo: foco preso, Esc fecha e o fundo fica inerte. A animação de entrada está no CSS.
+  const pickFile = (file: File) => {
+    const isVideo = mimeOfFile(file).startsWith("video/");
+    setHeavyVideoMb(isVideo && file.size > LIGHT_VIDEO_MB * MB ? Math.round(file.size / MB) : null);
+    onFile(file);
+  };
+
+  // <dialog> nativo: foco preso, Esc fecha e o fundo fica inerte. Montado apenas quando aberto.
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
-  }, [open]);
+    if (dialog && !dialog.open) dialog.showModal();
+  }, []);
 
   const chooseEffect = (value: BackgroundEffectId) => {
     if (value === effect) return;
@@ -523,7 +573,7 @@ function BackgroundDialog({
       onCancel={(e) => uploading && e.preventDefault()}
       onClick={(e) => e.target === e.currentTarget && requestClose()}
       aria-labelledby="background-dialog-title"
-      className="m-auto max-h-[88dvh] w-[min(92vw,36rem)] overflow-hidden rounded-[2rem] border border-white/10 bg-neutral-950/90 p-0 text-neutral-100 shadow-2xl shadow-black/60 backdrop-blur-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm open:animate-[dialog-in_260ms_cubic-bezier(0.22,1,0.36,1)] open:backdrop:animate-[backdrop-in_260ms_ease-out]"
+      className="m-auto max-h-[88dvh] w-[min(92vw,36rem)] overflow-hidden rounded-[2rem] border border-white/10 bg-neutral-950/95 p-0 text-neutral-100 shadow-2xl shadow-black/60 backdrop:bg-black/75 open:animate-[dialog-in_260ms_cubic-bezier(0.22,1,0.36,1)] open:backdrop:animate-[backdrop-in_260ms_ease-out]"
     >
       <div className="flex max-h-[88dvh] flex-col">
         <header className="flex items-center justify-between gap-3 px-6 pt-6">
@@ -576,7 +626,7 @@ function BackgroundDialog({
           </div>
 
           {/* Trocar / remover */}
-          <FileTriggerInput inputRef={inputRef} kind="background" label="Arquivo para o plano de fundo" onFile={onFile} />
+          <FileTriggerInput inputRef={inputRef} kind="background" label="Arquivo para o plano de fundo" onFile={pickFile} />
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -598,6 +648,21 @@ function BackgroundDialog({
             </button>
           </div>
           <p className="-mt-1 text-center text-[11px] text-neutral-500">{BACKGROUND_HINT}</p>
+          {/* Dica de desempenho para vídeo: quem visita baixa o arquivo inteiro, inclusive no celular */}
+          <p className="flex items-start gap-2 rounded-2xl border border-amber-300/15 bg-amber-300/[0.06] px-3.5 py-2.5 text-xs leading-relaxed text-amber-100/90">
+            <Info className="mt-0.5 size-3.5 shrink-0 text-amber-300" aria-hidden />
+            <span>
+              {heavyVideoMb !== null ? (
+                <>
+                  Esse vídeo tem <strong className="font-semibold text-amber-200">{heavyVideoMb} MB</strong>. Ele vai funcionar, mas
+                  pode deixar seu perfil lento para quem abre pelo celular ou em internet fraca.{" "}
+                </>
+              ) : (
+                <>Vídeo de fundo: quanto menor o arquivo, mais rápido seu perfil abre para quem visita. </>
+              )}
+              Recomendado: até {LIGHT_VIDEO_MB} MB, em 720p ou 1080p e com poucos segundos (ele fica em loop).
+            </span>
+          </p>
           {notice && <NoticeLine notice={notice} />}
 
           {/* Efeitos de fundo: menu que abre/fecha abaixo do botão */}
@@ -678,14 +743,12 @@ function BackgroundDialog({
 // ---------------------------------------------------------------------------
 
 function AudioManagerDialog({
-  open,
   onClose,
   tracks,
   shuffleTracks,
   storageEnabled,
   uploader,
 }: {
-  open: boolean;
   onClose: () => void;
   tracks: AdminTrack[];
   shuffleTracks: boolean;
@@ -716,13 +779,11 @@ function AudioManagerDialog({
     if (!uploadingNew) onClose();
   };
 
-  // <dialog> nativo: foco preso, Esc fecha e o fundo fica inerte.
+  // <dialog> nativo: foco preso, Esc fecha e o fundo fica inerte. Montado apenas quando aberto.
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
-  }, [open]);
+    if (dialog && !dialog.open) dialog.showModal();
+  }, []);
 
   const selected = tracks.find((t) => t.id === selectedId) ?? tracks.find((t) => t.audioUrl) ?? null;
   const full = tracks.length >= MAX_TRACKS;
@@ -788,7 +849,7 @@ function AudioManagerDialog({
       onCancel={(e) => uploadingNew && e.preventDefault()}
       onClick={(e) => e.target === e.currentTarget && requestClose()}
       aria-labelledby="audio-manager-title"
-      className="m-auto max-h-[88dvh] w-[min(92vw,34rem)] overflow-hidden rounded-[2rem] border border-white/10 bg-neutral-950/90 p-0 text-neutral-100 shadow-2xl shadow-black/60 backdrop-blur-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm"
+      className="m-auto max-h-[88dvh] w-[min(92vw,34rem)] overflow-hidden rounded-[2rem] border border-white/10 bg-neutral-950/95 p-0 text-neutral-100 shadow-2xl shadow-black/60 backdrop:bg-black/75 open:animate-[dialog-in_260ms_cubic-bezier(0.22,1,0.36,1)] open:backdrop:animate-[backdrop-in_260ms_ease-out]"
     >
       <div className="flex max-h-[88dvh] flex-col">
         <header className="flex items-center justify-between gap-3 px-6 pt-6">
@@ -1219,56 +1280,5 @@ function UploadProgressBar({ value, label, className }: { value: number | undefi
     <div className={cn("overflow-hidden rounded-full", className)} {...a11y}>
       <div className="h-full rounded-full bg-amber-300 transition-[width]" style={{ width: `${value ?? 0}%` }} />
     </div>
-  );
-}
-
-export function Switch({
-  checked,
-  onChange,
-  disabled,
-  label,
-  size = "md",
-}: {
-  checked: boolean;
-  onChange: (value: boolean) => void;
-  disabled?: boolean;
-  label: string;
-  size?: "sm" | "md";
-}) {
-  const sm = size === "sm";
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className={cn(
-        "relative inline-flex shrink-0 items-center rounded-full transition disabled:opacity-50",
-        sm ? "h-5 w-9" : "h-6 w-11",
-        checked ? "bg-amber-400" : "bg-white/15",
-      )}
-    >
-      <span
-        className={cn(
-          "inline-block rounded-full bg-white shadow transition",
-          sm ? "size-4" : "size-5",
-          checked ? (sm ? "translate-x-4.5" : "translate-x-5.5") : "translate-x-0.5",
-        )}
-      />
-    </button>
-  );
-}
-
-export function NoticeLine({ notice }: { notice: NonNullable<Notice> }) {
-  return (
-    <p
-      role={notice.kind === "error" ? "alert" : "status"}
-      className={cn("flex items-center gap-1.5 text-xs", notice.kind === "ok" ? "text-emerald-300" : "text-red-300")}
-    >
-      {notice.kind === "ok" ? <CheckCircle2 className="size-3.5" /> : <XCircle className="size-3.5" />}
-      {notice.text}
-    </p>
   );
 }

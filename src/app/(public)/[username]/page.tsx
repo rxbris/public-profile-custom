@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
+import { unstable_cache } from "next/cache";
 import { notFound } from "next/navigation";
 import { cache } from "react";
+import { preconnect } from "react-dom";
 import { prisma } from "@/lib/db";
 import { notBannedWhere } from "@/lib/roles";
-import { isBackgroundEffect } from "@/lib/background-effects";
+import { BACKGROUND_EFFECT_DEFAULT, isBackgroundEffect } from "@/lib/background-effects";
 import { sanitizeBadges } from "@/lib/badges";
-import { isDisplayNameEffect, isDisplayNameFont } from "@/lib/display-name";
+import { DISPLAY_NAME_EFFECT_DEFAULT, DISPLAY_NAME_FONT_DEFAULT, isDisplayNameEffect, isDisplayNameFont } from "@/lib/display-name";
 import BackgroundMedia from "@/components/public/BackgroundMedia";
 import BioCard from "@/components/public/BioCard";
 import AudioPlayer from "@/components/public/AudioPlayer";
@@ -17,15 +19,23 @@ import { CreateYoursPopup } from "@/components/public/CreateYoursPopup";
 import { CREATOR_USERNAME } from "@/lib/brand";
 import type { PublicProfile } from "@/types";
 
-// Cada perfil vive em /<usuário>. Renderizado sob demanda a cada requisição (sem cache ISR/CDN do HTML),
-// buscando direto no banco: mudanças pelo painel ou feitas direto no Neon aparecem na hora.
-export const dynamic = "force-dynamic";
+// Cache ISR de 2 min + invalidação imediata sob demanda (revalidateProfilePages) ao salvar no painel.
+// Mudanças no painel aparecem na hora sem derrubar o servidor batendo no PostgreSQL a cada visita.
+export const revalidate = 120;
 
-/** Memoizado por requisição: generateMetadata e a página compartilham a mesma consulta. */
-const getPublicProfile = cache(async (username: string): Promise<PublicProfile | null> => {
+/**
+ * Lista vazia = nenhum perfil é gerado no build; cada um é gerado na primeira visita e a página inteira
+ * (HTML pronto) fica em cache até expirar ou ser invalidada. Sem esta função a rota seria renderizada
+ * do zero a cada visita, mesmo com `revalidate` (ver generate-static-params nos docs do Next).
+ */
+export async function generateStaticParams(): Promise<{ username: string }[]> {
+  return [];
+}
+
+async function fetchPublicProfile(normalizedUsername: string): Promise<PublicProfile | null> {
   const profile = await prisma.profile.findFirst({
     // Conta banida (em vigor) não tem página pública.
-    where: { user: { username: { equals: username, mode: "insensitive" }, ...notBannedWhere() } },
+    where: { user: { username: { equals: normalizedUsername, mode: "insensitive" }, ...notBannedWhere() } },
     include: {
       user: { select: { username: true } },
       socialLinks: {
@@ -46,8 +56,8 @@ const getPublicProfile = cache(async (username: string): Promise<PublicProfile |
   return {
     username: profile.user.username,
     displayName: profile.displayName,
-    displayNameFont: isDisplayNameFont(profile.displayNameFont) ? profile.displayNameFont : "gothic",
-    displayNameEffect: isDisplayNameEffect(profile.displayNameEffect) ? profile.displayNameEffect : "none",
+    displayNameFont: isDisplayNameFont(profile.displayNameFont) ? profile.displayNameFont : DISPLAY_NAME_FONT_DEFAULT,
+    displayNameEffect: isDisplayNameEffect(profile.displayNameEffect) ? profile.displayNameEffect : DISPLAY_NAME_EFFECT_DEFAULT,
     badges: sanitizeBadges(profile.badges),
     bio: profile.bio,
     location: profile.location,
@@ -57,7 +67,7 @@ const getPublicProfile = cache(async (username: string): Promise<PublicProfile |
     backgroundType: profile.backgroundType,
     backgroundUrl: profile.backgroundUrl,
     // Valor desconhecido no banco (ex.: efeito removido do código) vira "nenhum".
-    backgroundEffect: isBackgroundEffect(profile.backgroundEffect) ? profile.backgroundEffect : "none",
+    backgroundEffect: isBackgroundEffect(profile.backgroundEffect) ? profile.backgroundEffect : BACKGROUND_EFFECT_DEFAULT,
     // Só faixas com arquivo entram no player.
     shuffleTracks: profile.shuffleTracks,
     tracks: profile.tracks.flatMap((t) => (t.audioUrl ? [{ ...t, audioUrl: t.audioUrl }] : [])),
@@ -84,6 +94,15 @@ const getPublicProfile = cache(async (username: string): Promise<PublicProfile |
       textColor: profile.presenceTextColor,
     },
   };
+}
+
+/** Memoizado por requisição e cacheado por usuário com invalidação imediata via revalidateProfilePages. */
+const getPublicProfile = cache(async (username: string): Promise<PublicProfile | null> => {
+  const key = username.toLowerCase();
+  return unstable_cache(() => fetchPublicProfile(key), ["public-profile", key], {
+    revalidate: 120,
+    tags: ["profiles", `profile:${key}`],
+  })();
 });
 
 export async function generateMetadata({ params }: PageProps<"/[username]">): Promise<Metadata> {
@@ -104,6 +123,11 @@ export async function generateMetadata({ params }: PageProps<"/[username]">): Pr
 export default async function ProfilePage({ params }: PageProps<"/[username]">) {
   const profile = await getPublicProfile((await params).username);
   if (!profile) notFound();
+
+  if (profile.showDiscordStatus && profile.discordUserId) {
+    preconnect("https://api.lanyard.rest");
+    preconnect("https://cdn.discordapp.com", { crossOrigin: "anonymous" });
+  }
 
   return (
     <main className="relative flex min-h-dvh flex-col items-center justify-center px-0 pt-24 pb-10">

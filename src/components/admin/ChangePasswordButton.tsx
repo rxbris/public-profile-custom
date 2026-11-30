@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, useTransition, type FormEvent } from "react";
 import { KeyRound, Loader2, X } from "lucide-react";
 import { changePassword } from "@/actions/account";
-import { NoticeLine } from "@/components/admin/MediaManager";
+import { NoticeLine } from "@/components/admin/AdminControls";
 import { inputBase, inputErr, inputOk, primaryButton, secondaryButton, type Notice } from "@/components/admin/ui";
 import { cn } from "@/lib/utils";
 
@@ -77,7 +77,7 @@ export function ChangePasswordDialog({ open, onClose }: { open: boolean; onClose
       onCancel={(e) => pending && e.preventDefault()}
       onClick={(e) => e.target === e.currentTarget && requestClose()}
       aria-labelledby={titleId}
-      className="m-auto w-[min(92vw,26rem)] overflow-hidden rounded-[2rem] border border-white/10 bg-neutral-950/90 p-0 text-neutral-100 shadow-2xl shadow-black/60 backdrop-blur-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm open:animate-[dialog-in_260ms_cubic-bezier(0.22,1,0.36,1)] open:backdrop:animate-[backdrop-in_260ms_ease-out]"
+      className="m-auto w-[min(92vw,26rem)] overflow-hidden rounded-[2rem] border border-white/10 bg-neutral-950/95 p-0 text-neutral-100 shadow-2xl shadow-black/60 backdrop:bg-black/75 open:animate-[dialog-in_260ms_cubic-bezier(0.22,1,0.36,1)] open:backdrop:animate-[backdrop-in_260ms_ease-out]"
     >
       <header className="flex items-center justify-between gap-3 px-6 pt-6">
         <h2 id={titleId} className="flex items-center gap-2 font-heading text-xl font-semibold text-white">

@@ -89,6 +89,19 @@ export default function BackgroundMedia({ type, url, effect, hasMusic }: Props) 
     else if (videoRef.current) videoRef.current.volume = v;
   };
 
+  // Pausa o vídeo de fundo quando a aba sai de foco para economizar GPU/bateria (especialmente no celular).
+  useEffect(() => {
+    if (!isVideo) return;
+    const onVisibility = () => {
+      const video = videoRef.current;
+      if (!video) return;
+      if (document.hidden) video.pause();
+      else void video.play().catch(() => undefined);
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [isVideo]);
+
   // Vídeo com som próprio (sem música): aplica o volume salvo assim que ele é lido.
   useEffect(() => {
     if (!hasMusic && videoRef.current) videoRef.current.volume = volume;
@@ -131,18 +144,19 @@ export default function BackgroundMedia({ type, url, effect, hasMusic }: Props) 
             loop
             muted
             playsInline
-            preload="auto"
+            disablePictureInPicture
+            preload="metadata"
             className={mediaClass}
           />
         )}
         {url && !isVideo && (
           // eslint-disable-next-line @next/next/no-img-element -- mídia arbitrária do usuário (GIF animado incluso)
-          <img src={url} alt="" className={mediaClass} />
+          <img src={url} alt="" decoding="async" className={mediaClass} />
         )}
         {!url && (
           <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(120,90,20,0.25),transparent_60%),radial-gradient(ellipse_at_bottom,rgba(60,60,80,0.3),transparent_60%)]" />
         )}
-        <div className="absolute inset-0 bg-black/45 backdrop-blur-[2px]" />
+        <div className="absolute inset-0 bg-black/50" />
         <BackgroundEffect effect={effect} />
       </div>
 
@@ -164,7 +178,7 @@ export default function BackgroundMedia({ type, url, effect, hasMusic }: Props) 
             }
             setOpen(false);
           }}
-          className="fixed top-4 left-4 z-20 flex h-11 items-center rounded-[14px] border border-white/15 bg-white/10 text-white shadow-lg backdrop-blur-xl"
+          className="fixed top-4 left-4 z-20 flex h-11 items-center rounded-[14px] border border-white/15 bg-neutral-950/75 text-white shadow-lg backdrop-blur-md"
         >
           <button
             type="button"

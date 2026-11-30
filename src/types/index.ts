@@ -24,7 +24,6 @@ export const SOCIAL_PLATFORMS = [
   "applemusic",
   "custom",
 ] as const;
-export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number];
 
 export const ACTIVITY_TYPES = ["LISTENING", "PLAYING"] as const;
 

@@ -32,7 +32,7 @@ export function UserMenu({ username, avatarUrl }: Props) {
       {open && (
         <div
           role="menu"
-          className="glass absolute right-0 mt-2 w-52 overflow-hidden rounded-2xl p-1.5 text-sm shadow-xl shadow-black/40"
+          className="glass absolute right-0 mt-2 w-52 overflow-hidden rounded-2xl p-1.5 text-sm shadow-xl shadow-black/40 backdrop-blur-md"
         >
           <p className="truncate px-3 py-2 text-xs text-neutral-500">@{username}</p>
           <AccountMenuItems

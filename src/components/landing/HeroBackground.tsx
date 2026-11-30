@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 
 // Fumaça fluida em tons de cobre: ruído fBm com "domain warping", desenhado num canvas
-// de baixa resolução (o upscale + blur do CSS deixa o resultado suave e barato).
+// de baixa resolução (o upscale bilinear da GPU já deixa o resultado suave, sem passe extra de blur CSS).
 const VERTEX = `
 attribute vec2 a;
 void main() { gl_Position = vec4(a, 0.0, 1.0); }
@@ -34,7 +34,7 @@ float fbm(vec2 p) {
   float v = 0.0;
   float a = 0.5;
   mat2 rot = mat2(0.8, -0.6, 0.6, 0.8);
-  for (int i = 0; i < 5; i++) {
+  for (int i = 0; i < 3; i++) {
     v += a * noise(p);
     p = rot * p * 2.0 + 3.1;
     a *= 0.5;
@@ -72,8 +72,11 @@ void main() {
 }
 `;
 
-// Fração da resolução da tela usada pelo canvas.
-const RENDER_SCALE = 0.4;
+// Fração da resolução da tela usada pelo canvas (menor em dispositivos táteis/economia).
+const RENDER_SCALE_DESKTOP = 0.34;
+const RENDER_SCALE_MOBILE = 0.25;
+const FRAME_INTERVAL_DESKTOP = 1000 / 30;
+const FRAME_INTERVAL_MOBILE = 1000 / 24;
 
 // Quanto a fumaça anda a cada tela rolada (parallax: menos que o conteúdo).
 const SCROLL_FACTOR = 0.45;
@@ -92,11 +95,21 @@ export function HeroBackground({ interactive = false }: Props) {
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    const gl = canvas?.getContext("webgl", { alpha: false, antialias: false });
+    const gl = canvas?.getContext("webgl", { alpha: false, antialias: false, powerPreference: "low-power" });
     if (!canvas || !gl) return; // sem WebGL: fica o gradiente de fallback do CSS
 
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const start = performance.now();
+    const saveData = (navigator as { connection?: { saveData?: boolean } }).connection?.saveData === true;
+    const lowPower =
+      window.matchMedia("(pointer: coarse)").matches ||
+      (typeof navigator.hardwareConcurrency === "number" && navigator.hardwareConcurrency <= 4);
+    const renderScale = lowPower ? RENDER_SCALE_MOBILE : RENDER_SCALE_DESKTOP;
+    const frameInterval = lowPower ? FRAME_INTERVAL_MOBILE : FRAME_INTERVAL_DESKTOP;
+    const staticOnly = reduceMotion || saveData;
+
+    let elapsed = 0;
+    let lastTick = performance.now();
+    let lastDraw = 0;
     let frame = 0;
     let teardown: (() => void) | null = null;
 
@@ -145,11 +158,13 @@ export function HeroBackground({ interactive = false }: Props) {
       const uMouse = gl.getUniformLocation(program, "uMouse");
 
       // Estado da interação: alvo (definido pelos eventos) e valor atual (suavizado no loop).
-      const live = interactive && !reduceMotion;
+      const live = interactive && !staticOnly;
       const target = { x: 0, y: 0, mx: 0.5, my: 0.5, glow: 0 };
       const current = { ...target };
       let lastFrame = performance.now();
       let mouseY = 0; // parte vertical do deslocamento vinda do mouse (soma com a da rolagem)
+      // Retângulo do canvas guardado no ResizeObserver: evita getBoundingClientRect() em todo quadro.
+      let cachedRect = { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
 
       const onScroll = () => {
         target.y = -(window.scrollY / window.innerHeight) * SCROLL_FACTOR;
@@ -178,11 +193,14 @@ export function HeroBackground({ interactive = false }: Props) {
         document.documentElement.addEventListener("pointerleave", onPointerLeave);
       }
 
-      const render = () => {
-        gl.uniform1f(uTime, reduceMotion ? 20 : (performance.now() - start) / 1000 + 20);
+      const render = (now: number) => {
+        if (!staticOnly) {
+          elapsed += Math.min(0.1, (now - lastTick) / 1000);
+          lastTick = now;
+        }
+        gl.uniform1f(uTime, staticOnly ? 20 : elapsed + 20);
         if (live) {
-          // Suavização independente da taxa de quadros (60 Hz, 144 Hz...).
-          const now = performance.now();
+          // Suavização independente da taxa de quadros.
           const dt = Math.min(0.25, (now - lastFrame) / 1000);
           lastFrame = now;
           const k = 1 - Math.pow(1 - EASE, dt * 60);
@@ -192,10 +210,9 @@ export function HeroBackground({ interactive = false }: Props) {
           current.mx += (target.mx - current.mx) * km;
           current.my += (target.my - current.my) * km;
           current.glow += (target.glow - current.glow) * k;
-          // Converte a posição do mouse (viewport) para pixels do canvas, que é maior que a tela.
-          const rect = canvas.getBoundingClientRect();
-          const px = ((current.mx * window.innerWidth - rect.left) / rect.width) * canvas.width;
-          const py = (1 - (current.my * window.innerHeight - rect.top) / rect.height) * canvas.height;
+          // Converte a posição do mouse (viewport) para pixels do canvas usando o rect em cache.
+          const px = ((current.mx * window.innerWidth - cachedRect.left) / cachedRect.width) * canvas.width;
+          const py = (1 - (current.my * window.innerHeight - cachedRect.top) / cachedRect.height) * canvas.height;
           gl.uniform2f(uOffset, current.x, current.y);
           gl.uniform3f(uMouse, px, py, current.glow);
         } else {
@@ -204,28 +221,57 @@ export function HeroBackground({ interactive = false }: Props) {
         }
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       };
-      const loop = () => {
-        render();
+      const loop = (now: number) => {
+        if (document.hidden) {
+          frame = 0;
+          return;
+        }
         frame = requestAnimationFrame(loop);
+        if (now - lastDraw < frameInterval) return;
+        lastDraw = now;
+        render(now);
+      };
+      const startLoop = () => {
+        if (staticOnly || document.hidden || frame !== 0) return;
+        lastTick = performance.now();
+        lastFrame = lastTick;
+        frame = requestAnimationFrame(loop);
+      };
+      const onVisibilityChange = () => {
+        if (document.hidden) {
+          cancelAnimationFrame(frame);
+          frame = 0;
+        } else {
+          startLoop();
+        }
       };
       const resize = () => {
         const rect = canvas.getBoundingClientRect();
-        canvas.width = Math.max(1, Math.round(rect.width * RENDER_SCALE));
-        canvas.height = Math.max(1, Math.round(rect.height * RENDER_SCALE));
+        cachedRect = {
+          left: rect.left,
+          top: rect.top,
+          width: Math.max(1, rect.width),
+          height: Math.max(1, rect.height),
+        };
+        canvas.width = Math.max(1, Math.round(cachedRect.width * renderScale));
+        canvas.height = Math.max(1, Math.round(cachedRect.height * renderScale));
         gl.viewport(0, 0, canvas.width, canvas.height);
         gl.uniform2f(uRes, canvas.width, canvas.height);
-        render(); // mudar o tamanho limpa o canvas: redesenha na hora para não piscar
+        render(performance.now()); // mudar o tamanho limpa o canvas: redesenha na hora para não piscar
       };
 
       const observer = new ResizeObserver(resize);
       observer.observe(canvas);
+      document.addEventListener("visibilitychange", onVisibilityChange);
       resize();
-      if (!reduceMotion) frame = requestAnimationFrame(loop);
+      startLoop();
       canvas.dataset.ready = "true";
 
       teardown = () => {
         cancelAnimationFrame(frame);
+        frame = 0;
         observer.disconnect();
+        document.removeEventListener("visibilitychange", onVisibilityChange);
         window.removeEventListener("scroll", onScroll);
         window.removeEventListener("pointermove", onPointerMove);
         document.documentElement.removeEventListener("pointerleave", onPointerLeave);
@@ -264,7 +310,7 @@ export function HeroBackground({ interactive = false }: Props) {
       <canvas
         ref={canvasRef}
         style={{ top: "-1.5rem", left: "-1.5rem", width: "calc(100% + 3rem)", height: "calc(100% + 3rem)" }}
-        className="absolute opacity-0 blur-[6px] transition-opacity duration-1000 data-[ready=true]:opacity-100"
+        className="absolute opacity-0 transition-opacity duration-700 data-[ready=true]:opacity-100"
       />
       {/* Escurece as bordas para o texto continuar legível */}
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(10,4,4,0.15)_25%,rgba(10,4,4,0.7)_100%)]" />

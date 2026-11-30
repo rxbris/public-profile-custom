@@ -11,7 +11,7 @@ import {
   updateSocialLink,
   updateSocialLinksOrder,
 } from "@/actions/admin";
-import { NoticeLine } from "@/components/admin/MediaManager";
+import { NoticeLine } from "@/components/admin/AdminControls";
 import { PICKER_PLATFORMS, PLATFORM_LABELS, SocialIcon, brandLogoSrc } from "@/components/icons/SocialIcons";
 import { cn } from "@/lib/utils";
 import { cardClass, inputBase, inputErr, inputOk, panelClass, type Notice } from "./ui";

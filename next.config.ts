@@ -48,6 +48,7 @@ const nextConfig: NextConfig = {
     },
   },
   images: {
+    formats: ["image/avif", "image/webp"],
     remotePatterns: r2Domain ? [{ protocol: "https", hostname: r2Domain }] : [],
   },
   async headers() {

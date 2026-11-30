@@ -169,7 +169,7 @@ function useLanyard(userId: string | null): LanyardData | null {
     };
 
     const startPolling = () => {
-      if (!poll) poll = setInterval(fetchRest, FALLBACK_POLL_MS);
+      if (!poll) poll = setInterval(() => { if (!document.hidden) void fetchRest(); }, FALLBACK_POLL_MS);
     };
     const stopPolling = () => {
       clearInterval(poll);
@@ -193,6 +193,7 @@ function useLanyard(userId: string | null): LanyardData | null {
           clearInterval(heartbeat);
           heartbeat = setInterval(() => socket?.send(JSON.stringify({ op: 3 })), interval);
         } else if (msg.op === 0 && (msg.t === "INIT_STATE" || msg.t === "PRESENCE_UPDATE") && msg.d) {
+          clearTimeout(fallbackTimer);
           stopPolling();
           if (!cancelled) setData(msg.d as LanyardData);
         }
@@ -206,11 +207,13 @@ function useLanyard(userId: string | null): LanyardData | null {
       };
     };
 
-    void fetchRest();
+    // Só consulta a REST se o WebSocket demorar (evita requisição duplicada na montagem).
+    const fallbackTimer = setTimeout(() => { void fetchRest(); }, 1500);
     connect();
 
     return () => {
       cancelled = true;
+      clearTimeout(fallbackTimer);
       clearInterval(heartbeat);
       clearTimeout(reconnect);
       stopPolling();
@@ -258,7 +261,9 @@ function useLastOnline(username: string | undefined, status: DiscordStatus | und
     };
     void sync();
     if (status === "offline") return () => void (cancelled = true);
-    const timer = setInterval(sync, PRESENCE_SYNC_MS);
+    const timer = setInterval(() => {
+      if (!document.hidden) void sync();
+    }, PRESENCE_SYNC_MS);
     return () => {
       cancelled = true;
       clearInterval(timer);
@@ -404,7 +409,7 @@ export default function ActivityWidget({
           <div className="size-full overflow-hidden rounded-full bg-neutral-800">
             {avatar && (
               // eslint-disable-next-line @next/next/no-img-element -- imagens externas (Discord CDN)
-              <img src={avatar} alt="" className="size-full object-cover" />
+              <img src={avatar} alt="" decoding="async" className="size-full object-cover" />
             )}
           </div>
           {decoration && (
@@ -414,6 +419,7 @@ export default function ActivityWidget({
               src={decoration}
               alt=""
               aria-hidden
+              decoding="async"
               className="pointer-events-none absolute top-1/2 left-1/2 size-[120%] max-w-none -translate-x-1/2 -translate-y-1/2"
             />
           )}
@@ -436,6 +442,8 @@ export default function ActivityWidget({
                   <img
                     src={`https://cdn.discordapp.com/guild-tag-badges/${tag.identity_guild_id}/${tag.badge}.png?size=32`}
                     alt=""
+                    loading="lazy"
+                    decoding="async"
                     className="size-[clamp(14px,3.1cqi,19px)]"
                   />
                 )}
@@ -451,6 +459,8 @@ export default function ActivityWidget({
                     src={`https://cdn.discordapp.com/badge-icons/${b.icon}.png`}
                     alt={b.label}
                     title={b.label}
+                    loading="lazy"
+                    decoding="async"
                     className="size-[clamp(17px,3.6cqi,22px)]"
                   />
                 ))}
@@ -465,7 +475,7 @@ export default function ActivityWidget({
             <p className="flex min-w-0 items-center gap-[5px] text-[clamp(13.5px,2.68cqi,16.4px)] text-(--presence-text-3)">
               {customEmoji && (
                 // eslint-disable-next-line @next/next/no-img-element -- emoji customizado (Discord CDN)
-                <img src={customEmoji} alt="" className="size-[clamp(17px,3.6cqi,22px)] shrink-0" />
+                <img src={customEmoji} alt="" loading="lazy" decoding="async" className="size-[clamp(17px,3.6cqi,22px)] shrink-0" />
               )}
               <span className="truncate">{customText}</span>
             </p>
@@ -496,7 +506,7 @@ export default function ActivityWidget({
           >
             {line.art ? (
               // eslint-disable-next-line @next/next/no-img-element -- capa externa (Spotify/Discord CDN)
-              <img src={line.art} alt={line.artAlt ?? ""} className="size-full object-cover" />
+              <img src={line.art} alt={line.artAlt ?? ""} loading="lazy" decoding="async" className="size-full object-cover" />
             ) : (
               <FallbackIcon className="size-[clamp(20px,4.3cqi,26.5px)] text-neutral-300" aria-hidden />
             )}
@@ -508,11 +518,11 @@ export default function ActivityWidget({
         <div className="mt-[clamp(12px,2.7cqi,16.5px)] flex items-center gap-[clamp(8px,1.7cqi,10.5px)] text-[clamp(12px,2.27cqi,13.9px)] tabular-nums text-(--presence-text-3)">
           <span>{formatTime(progress.elapsed)}</span>
           <div className="h-[6px] flex-1 overflow-hidden rounded-full bg-white/10">
-            {/* `key` por faixa: ao trocar de música a barra recomeça do zero em vez de "voltar" animando. */}
+            {/* `key` por faixa + scaleX na GPU (evita recálculo de layout ao atualizar width todo segundo). */}
             <div
               key={progress.key}
-              className="h-full rounded-full bg-emerald-400 transition-[width] duration-300 ease-linear"
-              style={{ width: `${clamp((progress.elapsed / progress.total) * 100, 0, 100)}%` }}
+              className="h-full w-full origin-left rounded-full bg-emerald-400 transition-transform duration-300 ease-linear"
+              style={{ transform: `scaleX(${clamp(progress.elapsed / progress.total, 0, 1)})` }}
             />
           </div>
           <span>{formatTime(progress.total)}</span>

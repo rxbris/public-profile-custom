@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { getAuthorizedProfile } from "@/lib/auth";
+import { getAuthorizedFullProfile } from "@/lib/auth";
 import { BRAND_NAME } from "@/lib/brand";
 import { DEFAULT_AVATAR } from "@/lib/media-rules";
 import { AdminUserMenu } from "@/components/admin/AdminUserMenu";
@@ -16,7 +16,7 @@ export const metadata: Metadata = {
  * Falhou (usuário/perfil removido, sessão revogada)? /logout apaga o cookie órfão e leva ao login.
  */
 export default async function AdminLayout({ children }: LayoutProps<"/customize">) {
-  const auth = await getAuthorizedProfile();
+  const auth = await getAuthorizedFullProfile();
   if (!auth) redirect("/logout");
   const { session, profile } = auth;
 

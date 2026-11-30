@@ -25,8 +25,8 @@ export default async function LoginPage() {
         <BackNavbar />
 
         <main className="flex flex-1 items-center justify-center px-4 py-12">
-          {/* Mesmo painel do hero da página inicial: escuro, translúcido, com desfoque */}
-          <section className="w-full max-w-md rounded-[2rem] border border-white/10 bg-black/45 p-8 shadow-2xl shadow-black/40 backdrop-blur-2xl sm:p-12">
+          {/* Mesmo painel do hero da página inicial: escuro, translúcido, com desfoque leve */}
+          <section className="w-full max-w-md rounded-[2rem] border border-white/10 bg-neutral-950/75 p-8 shadow-2xl shadow-black/40 backdrop-blur-md sm:p-12">
             <LoginForm />
           </section>
         </main>

@@ -5,7 +5,7 @@ import { Ban, Check, Loader2, Lock, Search, Sparkles, Trash2, Undo2, UserPlus } 
 import { banUser, createUser, deleteUser, setUserBadges, setUserRole, unbanUser } from "@/actions/users";
 import { Badge, BadgeIcon } from "@/components/badges/BadgeIcon";
 import { BADGES_INLINE, BADGE_IDS, BADGE_INFO, type BadgeId } from "@/lib/badges";
-import { NoticeLine } from "@/components/admin/MediaManager";
+import { NoticeLine } from "@/components/admin/AdminControls";
 import {
   ASSIGNABLE_ROLES,
   BAN_DURATION_LABELS,
@@ -28,12 +28,16 @@ const selectClass = `${inputClass} appearance-none pr-8 [&>option]:bg-neutral-90
  * Aba Admin (só Ultra): cadastrar contas, trocar privilégio, dar badges, banir/desbanir e excluir.
  * Tudo é revalidado no servidor (src/actions/users.ts); aqui é só a interface.
  */
+const PAGE_SIZE = 40;
+
 export function UsersAdmin({ users }: { users: AdminUserRow[] }) {
   const [query, setQuery] = useState("");
+  const [limit, setLimit] = useState(PAGE_SIZE);
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return q ? users.filter((u) => u.username.toLowerCase().includes(q)) : users;
   }, [users, query]);
+  const visible = filtered.slice(0, limit);
 
   const counts = {
     total: users.length,
@@ -75,13 +79,24 @@ export function UsersAdmin({ users }: { users: AdminUserRow[] }) {
         </div>
 
         <ul className="space-y-2">
-          {filtered.map((u) => (
+          {visible.map((u) => (
             <UserRow key={u.id} user={u} />
           ))}
           {filtered.length === 0 && (
             <li className={cn(cardClass, "px-4 py-6 text-center text-sm text-neutral-500")}>Nenhuma conta encontrada.</li>
           )}
         </ul>
+        {filtered.length > visible.length && (
+          <div className="mt-4 flex justify-center">
+            <button
+              type="button"
+              onClick={() => setLimit((n) => n + PAGE_SIZE)}
+              className={secondaryButton}
+            >
+              Mostrar mais ({filtered.length - visible.length} restantes)
+            </button>
+          </div>
+        )}
       </div>
     </section>
   );
@@ -236,7 +251,7 @@ function UserRow({ user }: { user: AdminUserRow }) {
         {/* Identidade */}
         <div className="flex min-w-0 flex-1 items-center gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element -- avatar pode ser GIF/URL do R2 */}
-          <img src={user.avatarUrl} alt="" className={cn("size-10 shrink-0 rounded-full object-cover", user.banned && "grayscale")} />
+          <img src={user.avatarUrl} alt="" loading="lazy" decoding="async" className={cn("size-10 shrink-0 rounded-full object-cover", user.banned && "grayscale")} />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <a

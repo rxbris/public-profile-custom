@@ -16,7 +16,7 @@ export async function Navbar() {
     // quando o menu mobile abre, ela cresce sobre o conteúdo sem empurrar a página
     // (empurrar a página cancelava a rolagem suave até as seções).
     <div className="sticky top-4 z-40 h-[4.375rem]">
-      <nav className="absolute inset-x-4 top-0 mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 rounded-[2.2rem] border border-white/10 bg-neutral-950/60 py-2.5 pr-2.5 pl-6.5 shadow-lg shadow-black/30 backdrop-blur-xl lg:flex-nowrap lg:rounded-full">
+      <nav className="absolute inset-x-4 top-0 mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 rounded-[2.2rem] border border-white/10 bg-neutral-950/80 py-2.5 pr-2.5 pl-6.5 shadow-lg shadow-black/30 backdrop-blur-md lg:flex-nowrap lg:rounded-full">
         <Link href="/" aria-label={`${BRAND_NAME}, página inicial`} className="shrink-0">
           <Image src="/logo.png" alt={BRAND_NAME} width={743} height={158} priority className="h-[2.2rem] w-auto" />
         </Link>

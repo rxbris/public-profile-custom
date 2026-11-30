@@ -54,8 +54,8 @@ export const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
 
 // --- Estilos -------------------------------------------------------------------------------------
 
-/** Desfoque em 100%. 50% = 12px, o mesmo do antigo `backdrop-blur-md`. */
-const MAX_BLUR_PX = 24;
+/** Desfoque em 100%. Limitado a 16px para manter o vidro legível sem sobrecarregar a GPU móvel. */
+const MAX_BLUR_PX = 16;
 
 const clampPct = (v: number) => Math.min(100, Math.max(0, Math.round(v)));
 const round3 = (n: number) => +n.toFixed(3);

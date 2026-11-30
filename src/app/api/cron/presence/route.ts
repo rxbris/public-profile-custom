@@ -24,10 +24,16 @@ export async function GET(request: NextRequest) {
   });
 
   let online = 0;
-  for (const profile of profiles) {
-    const before = profile.discordLastOnlineAt?.getTime();
-    const after = (await syncDiscordLastOnline(profile))?.getTime();
-    if (after && after !== before) online += 1;
+  const BATCH_SIZE = 5;
+  for (let i = 0; i < profiles.length; i += BATCH_SIZE) {
+    const results = await Promise.all(
+      profiles.slice(i, i + BATCH_SIZE).map(async (profile) => {
+        const before = profile.discordLastOnlineAt?.getTime();
+        const after = (await syncDiscordLastOnline(profile))?.getTime();
+        return Boolean(after && after !== before);
+      }),
+    );
+    online += results.filter(Boolean).length;
   }
 
   return NextResponse.json({ checked: profiles.length, online }, { headers: { "Cache-Control": "no-store" } });

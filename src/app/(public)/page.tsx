@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { unstable_cache } from "next/cache";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ArrowRight, Film, Link2, ListMusic, MessageCircle, SlidersHorizontal, Sparkles } from "lucide-react";
@@ -54,13 +55,20 @@ const STEPS = [
   { title: "Compartilhe", text: "Seu perfil fica em um link próprio, pronto para a bio das redes." },
 ];
 
+const getExampleProfile = unstable_cache(
+  async () =>
+    prisma.user.findFirst({
+      where: notBannedWhere(),
+      orderBy: { createdAt: "asc" },
+      select: { username: true },
+    }),
+  ["landing-example"],
+  { revalidate: 300, tags: ["landing-example"] },
+);
+
 export default async function LandingPage() {
-  // O primeiro perfil criado (e não banido: o de um banido responde 404) serve de exemplo ao vivo.
-  const example = await prisma.user.findFirst({
-    where: notBannedWhere(),
-    orderBy: { createdAt: "asc" },
-    select: { username: true },
-  });
+  // O primeiro perfil criado (e não banido: o de um banido responde 404) serve de exemplo ao vivo (em cache).
+  const example = await getExampleProfile();
 
   return (
     <div className="relative min-h-dvh overflow-x-clip text-neutral-100">
@@ -72,8 +80,8 @@ export default async function LandingPage() {
         <main className="mx-auto max-w-6xl px-6">
           {/* Hero */}
           <section className="flex min-h-[calc(100dvh-5rem)] flex-col items-center justify-center py-24 text-center">
-            {/* Painel escuro translúcido com desfoque; mesmo espaçamento interno em todos os lados */}
-            <div className="flex max-w-4xl flex-col items-center rounded-[2rem] border border-white/10 bg-black/45 p-10 text-center shadow-2xl shadow-black/40 backdrop-blur-2xl sm:p-16">
+            {/* Painel escuro translúcido com desfoque leve; mesmo espaçamento interno em todos os lados */}
+            <div className="flex max-w-4xl flex-col items-center rounded-[2rem] border border-white/10 bg-neutral-950/75 p-10 text-center shadow-2xl shadow-black/40 backdrop-blur-md sm:p-16">
               <span className="rounded-full border border-amber-300/25 bg-amber-300/10 px-3 py-1 text-xs text-amber-200">
                 Sua página de bio, do seu jeito
               </span>
@@ -99,7 +107,7 @@ export default async function LandingPage() {
               )}
               <Link
                 href="/login"
-                className="group flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.06] px-6 py-3 text-sm font-semibold text-white backdrop-blur-md transition hover:bg-white/10"
+                className="group flex items-center gap-2 rounded-full border border-white/15 bg-neutral-900/75 px-6 py-3 text-sm font-semibold text-white transition hover:bg-white/15"
               >
                 Login
                 <ArrowRight className="size-4 text-neutral-400 transition group-hover:translate-x-0.5 group-hover:text-white" aria-hidden />

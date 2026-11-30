@@ -1,62 +1,35 @@
-"use client";
-
-import { useEffect, useState } from "react";
-import { motion } from "framer-motion";
-import { Eye, MapPin } from "lucide-react";
+import { MapPin } from "lucide-react";
 import ActivityWidget from "@/components/public/ActivityWidget";
 import { DisplayName } from "@/components/public/DisplayName";
+import { ViewsCounter } from "@/components/public/ViewsCounter";
 import { PLATFORM_LABELS, SocialIcon } from "@/components/icons/SocialIcons";
-import { formatCount } from "@/lib/utils";
 import { cardSurfaceStyle } from "@/lib/card-surface";
 import type { PublicProfile } from "@/types";
 
 // ---------------------------------------------------------------------------
-// Cartão central
+// Cartão central (Server Component; apenas ilhas interativas hidratam no cliente)
 // ---------------------------------------------------------------------------
 
 export default function BioCard({ profile }: { profile: PublicProfile }) {
-  const [views, setViews] = useState(profile.viewsCount);
-
-  // Registra a visita (no máx. 1x/24h por navegador, controlado no servidor) e recebe o total atualizado.
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch("/api/views", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username: profile.username }),
-      signal: controller.signal,
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { views?: number } | null) => {
-        if (typeof data?.views === "number") setViews(data.views);
-      })
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, [profile.username]);
-
   return (
-    <motion.section
-      initial={{ opacity: 0, y: 24, scale: 0.98 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-      className="relative mx-auto w-[calc(100%-16px)] max-w-[668px] rounded-[27.5px] border border-white/10 p-[27.5px] pt-[64.5px] shadow-2xl"
+    <section
+      className="relative mx-auto w-[calc(100%-16px)] max-w-[668px] rounded-[27.5px] border border-white/10 p-[27.5px] pt-[64.5px] shadow-2xl motion-safe:animate-[card-in_0.45s_cubic-bezier(0.22,1,0.36,1)_both]"
       style={cardSurfaceStyle(profile.cardSurface)}
     >
       {/* Avatar com auréola */}
       <div className="absolute -top-[64.5px] left-1/2 -translate-x-1/2">
         <div className="relative">
           {profile.hasHaloEffect && (
-            <motion.svg
+            <svg
               viewBox="0 0 100 30"
               aria-hidden
-              className="absolute -top-[23px] left-1/2 w-[92px] -translate-x-1/2"
+              className="absolute -top-[23px] left-1/2 w-[92px] -translate-x-1/2 will-change-transform motion-safe:animate-[halo-float_3.2s_ease-in-out_infinite]"
+              // Brilho dourado estático: a camada é desenhada uma vez e só se move (transform), sem refazer o filtro por quadro.
               style={{ filter: "drop-shadow(0 0 12px rgba(255, 215, 0, 0.7))" }}
-              animate={{ y: [0, -3, 0] }}
-              transition={{ duration: 3.2, repeat: Infinity, ease: "easeInOut" }}
             >
               <ellipse cx="50" cy="15" rx="40" ry="9" fill="none" stroke="#ffd700" strokeWidth="4.5" />
               <ellipse cx="50" cy="15" rx="40" ry="9" fill="none" stroke="#fff6c2" strokeWidth="1.2" opacity="0.9" />
-            </motion.svg>
+            </svg>
           )}
           <div
             className="size-[110px] overflow-hidden rounded-full border-2 border-white/15 bg-neutral-800 shadow-xl"
@@ -64,7 +37,7 @@ export default function BioCard({ profile }: { profile: PublicProfile }) {
           >
             {profile.avatarUrl ? (
               // eslint-disable-next-line @next/next/no-img-element -- avatar pode ser GIF/URL arbitrária do R2
-              <img src={profile.avatarUrl} alt={profile.displayName} className="size-full object-cover" />
+              <img src={profile.avatarUrl} alt={profile.displayName} decoding="async" className="size-full object-cover" />
             ) : (
               <span className="flex size-full items-center justify-center font-display text-[41.5px] text-white/80">
                 {profile.displayName.slice(0, 1)}
@@ -137,11 +110,8 @@ export default function BioCard({ profile }: { profile: PublicProfile }) {
 
       {/* Rodapé */}
       <div className="mt-[23px] flex items-center text-[14px] text-neutral-400">
-        <span className="flex items-center gap-[7px]" title={`${views} visualizações`}>
-          <Eye className="size-4" aria-hidden />
-          <span aria-label={`${views} visualizações`}>{formatCount(views)}</span>
-        </span>
+        <ViewsCounter username={profile.username} initialViews={profile.viewsCount} />
       </div>
-    </motion.section>
+    </section>
   );
 }

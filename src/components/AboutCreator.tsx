@@ -22,7 +22,7 @@ export function AboutCreator({ variant = "full", className }: { variant?: "full"
       <aside
         aria-label={`Sobre o ${BRAND_NAME}`}
         className={cn(
-          "mx-auto mt-4 flex w-[calc(100%-16px)] max-w-[668px] items-center gap-3.5 rounded-3xl border border-white/[0.06] bg-neutral-900/60 p-4 shadow-2xl backdrop-blur-md",
+          "mx-auto mt-4 flex w-[calc(100%-16px)] max-w-[668px] items-center gap-3.5 rounded-3xl border border-white/[0.06] bg-neutral-900/80 p-4 shadow-2xl",
           className,
         )}
       >
@@ -32,6 +32,8 @@ export function AboutCreator({ variant = "full", className }: { variant?: "full"
           alt="Foto de perfil do William no GitHub"
           width={52}
           height={52}
+          loading="lazy"
+          decoding="async"
           className="size-[52px] shrink-0 rounded-full border border-white/10 object-cover"
         />
         <div className="min-w-0 flex-1">
@@ -69,6 +71,8 @@ export function AboutCreator({ variant = "full", className }: { variant?: "full"
         alt="Foto de perfil do William no GitHub"
         width={96}
         height={96}
+        loading="lazy"
+        decoding="async"
         className="size-24 shrink-0 rounded-full border border-white/10 object-cover"
       />
       <div>

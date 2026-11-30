@@ -38,7 +38,7 @@ export function Footer() {
     <footer
       id="contato"
       aria-labelledby="contato-titulo"
-      className="mt-16 scroll-mt-24 border-t border-white/10 bg-black/75 backdrop-blur-xl"
+      className="mt-16 scroll-mt-24 border-t border-white/10 bg-neutral-950/90"
     >
       <div className="mx-auto max-w-6xl px-6 pt-14 pb-8 sm:pt-16">
         {/* Chamada de contato */}

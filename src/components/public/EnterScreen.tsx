@@ -1,44 +1,47 @@
 "use client";
 
-import { useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { useEffect, useState } from "react";
 import { AUDIO_PLAY_EVENT } from "@/components/public/BackgroundMedia";
+import { cn } from "@/lib/utils";
 
 /**
  * Tela "clique para entrar": navegadores só liberam som depois de uma interação do visitante.
  * O clique aqui é essa interação — a música começa no mesmo instante em que a tela some.
  */
 export default function EnterScreen() {
-  const [open, setOpen] = useState(true);
+  const [phase, setPhase] = useState<"open" | "closing" | "closed">("open");
+
+  useEffect(() => {
+    if (phase !== "closing") return;
+    // Fallback para ambientes com prefers-reduced-motion onde transitionend pode não disparar.
+    const t = window.setTimeout(() => setPhase("closed"), 450);
+    return () => window.clearTimeout(t);
+  }, [phase]);
+
+  if (phase === "closed") return null;
 
   const enter = () => {
+    if (phase !== "open") return;
     // Disparado dentro do clique (ativação do usuário), senão o navegador recusaria o som.
     window.dispatchEvent(new Event(AUDIO_PLAY_EVENT));
-    setOpen(false);
+    setPhase("closing");
   };
 
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.button
-          type="button"
-          onClick={enter}
-          autoFocus
-          aria-label="Clique para entrar"
-          initial={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-          className="fixed inset-0 z-50 flex cursor-pointer items-center justify-center bg-black/70 backdrop-blur-xl outline-none"
-        >
-          <motion.span
-            animate={{ opacity: [0.45, 1, 0.45] }}
-            transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
-            className="text-glow text-lg tracking-[0.3em] text-white lowercase select-none"
-          >
-            clique para entrar
-          </motion.span>
-        </motion.button>
+    <button
+      type="button"
+      onClick={enter}
+      onTransitionEnd={() => phase === "closing" && setPhase("closed")}
+      autoFocus
+      aria-label="Clique para entrar"
+      className={cn(
+        "fixed inset-0 z-50 flex cursor-pointer items-center justify-center bg-black/80 backdrop-blur-sm outline-none transition-opacity duration-400 ease-out",
+        phase === "closing" ? "pointer-events-none opacity-0" : "opacity-100",
       )}
-    </AnimatePresence>
+    >
+      <span className="text-glow text-lg tracking-[0.3em] text-white lowercase select-none motion-safe:animate-[enter-pulse_2.4s_ease-in-out_infinite]">
+        clique para entrar
+      </span>
+    </button>
   );
 }

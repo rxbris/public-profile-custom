@@ -125,6 +125,26 @@ export const getAuthorizedProfile = cache(async () => {
   return profile ? { session, profile } : null;
 });
 
+/** Sessão + perfil completo (links e músicas) compartilhados entre layout e página do painel. */
+export const getAuthorizedFullProfile = cache(async () => {
+  const session = await verifySession();
+  if (!session) return null;
+  const profile = await prisma.profile.findUnique({
+    where: { userId: session.userId },
+    include: {
+      socialLinks: {
+        orderBy: { orderIndex: "asc" },
+        select: { id: true, platform: true, label: true, url: true, iconName: true, isActive: true },
+      },
+      tracks: {
+        orderBy: { orderIndex: "asc" },
+        select: { id: true, title: true, artist: true, audioUrl: true, coverUrl: true },
+      },
+    },
+  });
+  return profile ? { session, profile } : null;
+});
+
 /** Dados da cápsula do usuário (navbar da landing e painel). Memoizado por requisição. */
 export const getCurrentUserNav = cache(async (): Promise<{ username: string; avatarUrl: string } | null> => {
   const session = await verifySession();

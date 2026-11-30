@@ -3,9 +3,9 @@ export type Notice = { kind: "ok" | "error"; text: string } | null;
 
 // Classes compartilhadas do painel (/customize), no mesmo padrão da página inicial e do login.
 
-/** Painel principal: escuro, translúcido e com desfoque (igual ao hero da página inicial). */
+/** Painel principal: escuro, translúcido e com desfoque leve (igual ao hero da página inicial). */
 export const panelClass =
-  "rounded-[2rem] border border-white/10 bg-black/45 shadow-2xl shadow-black/40 backdrop-blur-2xl";
+  "rounded-[2rem] border border-white/10 bg-neutral-950/75 shadow-2xl shadow-black/40 backdrop-blur-md";
 
 /** Cartão interno, dentro de um painel. */
 export const cardClass = "rounded-2xl border border-white/10 bg-white/[0.03]";

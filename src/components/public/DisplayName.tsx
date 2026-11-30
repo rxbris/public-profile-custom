@@ -68,14 +68,24 @@ export function DisplayName({
       el.style.whiteSpace = ideal < fitMin ? "normal" : "nowrap";
     };
 
+    let raf = 0;
+    const schedule = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        apply();
+      });
+    };
+
     apply();
-    const observer = new ResizeObserver(apply);
+    const observer = new ResizeObserver(schedule);
     observer.observe(wrap);
     let alive = true;
     // A fonte escolhida pode chegar depois (carregada sob demanda): mede de novo com ela.
     document.fonts?.ready.then(() => alive && apply());
     return () => {
       alive = false;
+      if (raf) cancelAnimationFrame(raf);
       observer.disconnect();
     };
   }, [name, font, effect, inline.length, fitMin, fitMax]);

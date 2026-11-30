@@ -16,10 +16,11 @@ import { BRAND_NAME } from "@/lib/brand";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
-const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
+// Fontes auxiliares/opcionais carregadas sob demanda (apenas quando alguma classe/regra da rota as usa).
+const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"], preload: false });
 // Títulos da página inicial (classe font-heading).
-const heading = Lexend({ variable: "--font-lexend", subsets: ["latin"], weight: ["500", "600", "700"] });
-const display = UnifrakturMaguntia({ variable: "--font-display", subsets: ["latin"], weight: "400" });
+const heading = Lexend({ variable: "--font-lexend", subsets: ["latin"], weight: ["500", "600", "700"], preload: false });
+const display = UnifrakturMaguntia({ variable: "--font-display", subsets: ["latin"], weight: "400", preload: false });
 // Fontes opcionais do nome de exibição (src/lib/display-name.ts). preload: false = o navegador só
 // baixa o arquivo da fonte que algum elemento da página realmente usa.
 const cinzel = Cinzel({ variable: "--font-cinzel", subsets: ["latin"], weight: ["600"], preload: false });
@@ -48,15 +49,27 @@ export const viewport: Viewport = {
   colorScheme: "dark",
 };
 
+/**
+ * Modo leve: em aparelho fraco (≤ 4 núcleos, ≤ 4 GB de RAM ou economia de dados ligada) marca o <html>
+ * com data-lite antes da primeira pintura; o globals.css então desliga o desfoque de vidro (backdrop-filter),
+ * que é refeito a cada quadro sobre o vídeo de fundo e é o que mais trava GPU fraca. O resto do visual fica igual.
+ */
+const LITE_MODE_SCRIPT = `try{var n=navigator,c=n.connection;if((c&&c.saveData)||(n.deviceMemory&&n.deviceMemory<=4)||(n.hardwareConcurrency&&n.hardwareConcurrency<=4))document.documentElement.setAttribute("data-lite","")}catch(e){}`;
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   // overflow-x-clip (e não hidden) corta o excesso lateral sem criar um contêiner de
   // rolagem; com hidden, o position: sticky da navbar para de funcionar.
+  // suppressHydrationWarning: o script abaixo pode adicionar data-lite antes do React hidratar.
   return (
     <html
       lang="pt-BR"
       data-scroll-behavior="smooth"
+      suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} ${display.variable} ${heading.variable} ${nameFonts} h-full overflow-x-clip antialiased`}
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: LITE_MODE_SCRIPT }} />
+      </head>
       <body className="min-h-full flex flex-col overflow-x-clip">{children}</body>
     </html>
   );

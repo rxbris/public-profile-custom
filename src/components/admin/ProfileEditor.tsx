@@ -4,7 +4,7 @@ import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { AtSign, CalendarClock, Eye, Loader2, Save } from "lucide-react";
 import { updateProfile } from "@/actions/admin";
-import { NoticeLine, Switch } from "@/components/admin/MediaManager";
+import { NoticeLine, Switch } from "@/components/admin/AdminControls";
 import { cn, formatNumber } from "@/lib/utils";
 import { cardClass, inputBase, inputErr, inputOk, panelClass, primaryButton, type Notice } from "./ui";
 import { SectionHeading } from "./SectionHeading";

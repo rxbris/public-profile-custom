@@ -28,9 +28,7 @@ body {
 }
 
 @utility glass {
-  background-color: rgb(23 23 23 / 0.65);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background-color: rgb(18 18 18 / 0.84);
   border: 1px solid rgb(255 255 255 / 0.1);
 }
 
@@ -94,7 +92,18 @@ body {
  * bloco por ciclo, então o loop é contínuo, sem emenda.
  * ------------------------------------------------------------------------- */
 
-.bg-fx > * {
+.bg-fx {
+  contain: strict;
+}
+
+/* Só camadas que realmente se movem/mudam opacidade recebem promoção de compositor */
+.bg-fx-grain,
+.bg-fx-vhs-lines,
+.bg-fx-vhs-band,
+.bg-fx-snow,
+.bg-fx-rain,
+.bg-fx-stars,
+.bg-fx-aurora {
   will-change: transform, opacity;
 }
 
@@ -305,13 +314,22 @@ body {
   58% { transform: translate(-1px, 0) skewX(0); }
 }
 
-/* Pulsar: o brilho cresce e diminui. */
+/* Pulsar: camada dupla — a sombra forte fica estática no ::after e só a opacidade anima na GPU. */
 .name-fx-glow {
-  animation: name-glow 2.8s ease-in-out infinite;
+  text-shadow: 0 0 10px rgb(255 255 255 / 0.2);
 }
-@keyframes name-glow {
-  0%, 100% { text-shadow: 0 0 10px rgb(255 255 255 / 0.2); }
-  50% { text-shadow: 0 0 22px currentColor, 0 0 42px currentColor; }
+.name-fx-glow::after {
+  content: attr(data-text);
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  text-shadow: 0 0 22px currentColor, 0 0 42px currentColor;
+  animation: name-pulse-layer 2.8s ease-in-out infinite;
+  will-change: opacity;
+}
+@keyframes name-pulse-layer {
+  0%, 100% { opacity: 0; }
+  50% { opacity: 1; }
 }
 
 /* Neon: halo forte na cor do nome, com piscadas rápidas de vez em quando. */
@@ -327,7 +345,7 @@ body {
   75% { opacity: 1; }
 }
 
-/* Arco-íris e Reflexo: o próprio texto vira janela para um degradê em movimento. */
+/* Arco-íris e Reflexo: o próprio texto vira janela para um degradê em movimento (sem filter drop-shadow por quadro). */
 .name-fx-rainbow,
 .name-fx-shine {
   -webkit-background-clip: text;
@@ -338,13 +356,11 @@ body {
 .name-fx-rainbow {
   background-image: linear-gradient(90deg, #ff5f6d, #ffc371, #f9f871, #67e8a3, #5ec8ff, #b18cff, #ff5f6d);
   background-size: 200% 100%;
-  filter: drop-shadow(0 0 12px rgb(255 255 255 / 0.18));
   animation: name-slide 4s linear infinite;
 }
 .name-fx-shine {
   background-image: linear-gradient(110deg, var(--card-name, #fff) 42%, #ffffff 50%, var(--card-name, #fff) 58%);
   background-size: 250% 100%;
-  filter: drop-shadow(0 0 10px rgb(255 255 255 / 0.2));
   animation: name-shine 3.2s ease-in-out infinite;
 }
 @keyframes name-slide {
@@ -355,14 +371,42 @@ body {
   60%, 100% { background-position: -20% 0; }
 }
 
-/* Chamas: brilho quente tremulando embaixo das letras. */
+/* Chamas: brilho base estático + camada ::after animando apenas opacity (sem recalcular text-shadow por frame). */
 .name-fx-fire {
-  animation: name-fire 1.4s ease-in-out infinite alternate;
+  text-shadow: 0 -2px 5px #fff3a0, 0 -5px 12px #ffb020, 0 -10px 20px #ff5a1f;
 }
-@keyframes name-fire {
-  0% { text-shadow: 0 -2px 6px #fff3a0, 0 -6px 14px #ffb020, 0 -12px 22px #ff5a1f, 0 -18px 32px rgb(200 30 0 / 0.6); }
-  50% { text-shadow: 0 -3px 8px #fff3a0, 0 -8px 16px #ffa010, 0 -14px 26px #ff4d14, 0 -22px 38px rgb(200 30 0 / 0.5); }
-  100% { text-shadow: 0 -2px 5px #fff3a0, 0 -5px 12px #ffc030, 0 -10px 20px #ff6a24, 0 -16px 30px rgb(200 30 0 / 0.6); }
+.name-fx-fire::after {
+  content: attr(data-text);
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  text-shadow: 0 -3px 8px #fff3a0, 0 -8px 16px #ffa010, 0 -14px 26px #ff4d14, 0 -22px 38px rgb(200 30 0 / 0.55);
+  animation: name-fire-opacity 1.4s ease-in-out infinite alternate;
+  will-change: opacity;
+}
+@keyframes name-fire-opacity {
+  from { opacity: 0.25; }
+  to { opacity: 1; }
+}
+
+/* Entradas e flutuadores leves do card público (substitui framer-motion em CSS puro). */
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+@keyframes halo-float {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -3px, 0); }
+}
+@keyframes enter-pulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
 }
 
 /* Abertura suave dos pop-ups do painel (<dialog>). */
@@ -415,4 +459,27 @@ body {
 .custom-cursor,
 .custom-cursor * {
   cursor: var(--custom-cursor, none) !important;
+}
+
+/*
+ * Modo leve (html[data-lite], ligado no layout raiz só em aparelho fraco): sem desfoque de vidro.
+ * O backdrop-filter é recalculado a cada quadro sobre o vídeo de fundo; sem ele a GPU fraca respira.
+ * !important vence o desfoque que o card recebe por estilo inline (cardSurfaceStyle).
+ */
+html[data-lite] *,
+html[data-lite] *::before,
+html[data-lite] *::after {
+  backdrop-filter: none !important;
+}
+
+/* Barra "modificações não salvas" do painel: sobe de baixo com um leve quique (mola), só transform/opacity. */
+@keyframes save-bar-in {
+  from {
+    opacity: 0;
+    transform: translateY(96px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }

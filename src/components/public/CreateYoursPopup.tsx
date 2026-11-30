@@ -86,8 +86,8 @@ export function CreateYoursPopup() {
           visible && !open ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-4 opacity-0",
         )}
       >
-        {/* Justo ao conteúdo; um pulo a cada 2 s (parado com "reduzir movimento") */}
-        <div className="relative flex max-w-full items-center gap-3 rounded-full border border-white/10 bg-neutral-900/80 shadow-2xl shadow-black/50 backdrop-blur-xl motion-safe:animate-[cta-hop_2s_ease-out_infinite]">
+        {/* Justo ao conteúdo; um pulo a cada 2 s (só transform, sem desfoque: barato para a GPU; parado com "reduzir movimento") */}
+        <div className="relative flex max-w-full items-center gap-3 rounded-full border border-white/10 bg-neutral-900/95 shadow-2xl shadow-black/50 will-change-transform motion-safe:animate-[cta-hop_2s_ease-out_infinite]">
           <button
             type="button"
             onClick={() => setOpen(true)}

@@ -25,7 +25,7 @@ export function AdminUserMenu({ username, avatarUrl, role }: Props) {
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-2 rounded-full border border-white/10 bg-neutral-950/70 py-1 pr-3 pl-1 text-sm font-medium text-white shadow-lg shadow-black/30 backdrop-blur-xl transition hover:bg-neutral-900/80"
+        className="flex items-center gap-2 rounded-full border border-white/10 bg-neutral-950/80 py-1 pr-3 pl-1 text-sm font-medium text-white shadow-lg shadow-black/30 backdrop-blur-md transition hover:bg-neutral-900/85"
       >
         {/* eslint-disable-next-line @next/next/no-img-element -- avatar pode ser GIF/URL arbitrária do R2 */}
         <img src={avatarUrl} alt="" className="size-8 rounded-full object-cover" />
