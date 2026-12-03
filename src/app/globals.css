@@ -390,6 +390,19 @@ body {
 }
 
 /* Entradas e flutuadores leves do card público (substitui framer-motion em CSS puro). */
+/* Coração do botão de curtir: "salta" ao curtir. */
+@keyframes like-pop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.35);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
 @keyframes card-in {
   from {
     opacity: 0;

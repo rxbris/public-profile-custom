@@ -1,6 +1,7 @@
 import { MapPin } from "lucide-react";
 import ActivityWidget from "@/components/public/ActivityWidget";
 import { DisplayName } from "@/components/public/DisplayName";
+import { LikeButton } from "@/components/public/LikeButton";
 import { ViewsCounter } from "@/components/public/ViewsCounter";
 import { PLATFORM_LABELS, SocialIcon } from "@/components/icons/SocialIcons";
 import { cardSurfaceStyle } from "@/lib/card-surface";
@@ -108,9 +109,10 @@ export default function BioCard({ profile }: { profile: PublicProfile }) {
         </nav>
       )}
 
-      {/* Rodapé */}
-      <div className="mt-[23px] flex items-center text-[14px] text-neutral-400">
+      {/* Rodapé: visualizações num canto, curtidas no outro */}
+      <div className="mt-[23px] flex items-center justify-between text-[14px] text-neutral-400">
         <ViewsCounter username={profile.username} initialViews={profile.viewsCount} />
+        <LikeButton username={profile.username} initialLikes={profile.likesCount} />
       </div>
     </section>
   );

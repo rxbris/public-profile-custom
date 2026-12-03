@@ -82,6 +82,7 @@ export type PublicProfile = {
   manualStatusText: string | null;
   manualActivityType: string | null;
   viewsCount: number;
+  likesCount: number;
   socialLinks: PublicSocialLink[];
   /** Fundo dos blocos do card: opacidade e desfoque, em % (0–100). */
   cardSurface: CardSurface;

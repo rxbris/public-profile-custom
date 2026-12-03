@@ -55,7 +55,7 @@ export function UsernameField({ inputClass, error }: { inputClass: string; error
           autoCapitalize="none"
           spellCheck={false}
           maxLength={30}
-          placeholder="seunome"
+          placeholder="Seu Username"
           value={value}
           onChange={(e) => onChange(e.target.value)}
           aria-invalid={bad}

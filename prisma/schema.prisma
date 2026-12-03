@@ -45,6 +45,7 @@ model User {
   profile        Profile?
   challenges     AuthChallenge[]
   trustedDevices TrustedDevice[]
+  likes          ProfileLike[]
 
   @@index([role])
 }
@@ -149,7 +150,10 @@ model Profile {
   discordLastOnlineAt DateTime?
 
   // Métricas
-  viewsCount Int @default(0)
+  viewsCount Int           @default(0)
+  // Total de curtidas (cache de ProfileLike, atualizado na mesma transação de cada curtida).
+  likesCount Int           @default(0)
+  likes      ProfileLike[]
 
   // Redes Sociais
   socialLinks SocialLink[]
@@ -201,4 +205,18 @@ model SocialLink {
   updatedAt DateTime @updatedAt
 
   @@index([profileId, orderIndex])
+}
+
+/// Uma curtida de uma conta em um perfil. Só contas logadas (com e-mail confirmado) curtem, e cada
+/// conta curte um perfil no máximo uma vez (unique). O total fica em Profile.likesCount.
+model ProfileLike {
+  id        String   @id @default(uuid())
+  profileId String
+  profile   Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([profileId, userId])
+  @@index([userId])
 }

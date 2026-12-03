@@ -123,13 +123,14 @@ export function LoginForm({ googleEnabled, initialError }: { googleEnabled: bool
                 name="newPassword"
                 label="Nova senha"
                 autoComplete="new-password"
-                placeholder="mín. 6 caracteres"
+                placeholder="Sua nova senha"
                 error={feedback.fields?.newPassword?.[0]}
               />
               <PasswordInput
                 name="confirmPassword"
                 label="Confirmar nova senha"
                 autoComplete="new-password"
+                placeholder="Confirme sua nova senha"
                 error={feedback.fields?.confirmPassword?.[0]}
               />
               <FeedbackLine feedback={feedback} />
@@ -223,7 +224,7 @@ export function LoginForm({ googleEnabled, initialError }: { googleEnabled: bool
                   autoCapitalize="none"
                   spellCheck={false}
                   maxLength={254}
-                  placeholder="seunome ou voce@email.com"
+                  placeholder="Seu E-mail ou Username"
                   className={inputClass}
                 />
               </label>
@@ -242,7 +243,7 @@ export function LoginForm({ googleEnabled, initialError }: { googleEnabled: bool
                   type="password"
                   autoComplete="current-password"
                   maxLength={128}
-                  placeholder="sua senha"
+                  placeholder="Sua senha"
                   className={inputClass}
                 />
               </div>
@@ -282,7 +283,7 @@ export function LoginForm({ googleEnabled, initialError }: { googleEnabled: bool
                   autoCapitalize="none"
                   spellCheck={false}
                   maxLength={254}
-                  placeholder="voce@email.com"
+                  placeholder="Seu E-mail"
                   aria-invalid={!!feedback.fields?.email}
                   className={cn(inputClass, feedback.fields?.email && "border-red-400/60")}
                 />
@@ -292,13 +293,14 @@ export function LoginForm({ googleEnabled, initialError }: { googleEnabled: bool
                 name="password"
                 label="Senha"
                 autoComplete="new-password"
-                placeholder="mín. 6 caracteres"
+                placeholder="Sua senha"
                 error={feedback.fields?.password?.[0]}
               />
               <PasswordInput
                 name="confirmPassword"
                 label="Confirmar senha"
                 autoComplete="new-password"
+                placeholder="Confirme sua senha"
                 error={feedback.fields?.confirmPassword?.[0]}
               />
               <FeedbackLine feedback={feedback} />
@@ -341,7 +343,7 @@ export function LoginForm({ googleEnabled, initialError }: { googleEnabled: bool
                   autoCapitalize="none"
                   spellCheck={false}
                   maxLength={254}
-                  placeholder="seunome ou voce@email.com"
+                  placeholder="Seu E-mail ou Username"
                   className={inputClass}
                 />
               </label>

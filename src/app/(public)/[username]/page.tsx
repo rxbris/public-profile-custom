@@ -79,6 +79,7 @@ async function fetchPublicProfile(normalizedUsername: string): Promise<PublicPro
     manualStatusText: profile.showDiscordStatus ? null : profile.manualStatusText,
     manualActivityType: profile.showDiscordStatus ? null : profile.manualActivityType,
     viewsCount: profile.viewsCount,
+    likesCount: profile.likesCount,
     socialLinks: profile.socialLinks,
     cardSurface: {
       opacity: profile.cardOpacity,
