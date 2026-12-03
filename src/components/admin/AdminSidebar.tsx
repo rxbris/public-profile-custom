@@ -21,6 +21,7 @@ import { PLATFORM_LABELS, SocialIcon } from "@/components/icons/SocialIcons";
 import { ADMIN_SECTIONS, useAdminTab, type SectionId } from "./AdminTabs";
 import { ChangePasswordButton, ChangePasswordDialog } from "./ChangePasswordButton";
 import { ChangeEmailButton, ChangeEmailDialog } from "./AccountEmail";
+import { TrustedDevicesButton } from "./TrustedDevicesButton";
 import { cn, formatNumber } from "@/lib/utils";
 
 type SidebarLink = { id: string; platform: string; label: string | null; iconName: string; isActive: boolean };
@@ -137,6 +138,7 @@ export function AdminSidebar(props: Props) {
                   hasPassword={props.account.hasPassword}
                   onClick={() => selectAfterClose(() => setPasswordOpen(true), closeMobile)}
                 />
+                <TrustedDevicesButton />
               </div>
               <ViewsFooter views={props.views} />
             </div>
@@ -161,6 +163,7 @@ export function AdminSidebar(props: Props) {
           <div className="border-t border-white/10 px-3 py-2">
             <ChangeEmailButton onClick={() => setEmailOpen(true)} />
             <ChangePasswordButton hasPassword={props.account.hasPassword} onClick={() => setPasswordOpen(true)} />
+            <TrustedDevicesButton />
           </div>
           <ViewsFooter views={props.views} />
         </div>

@@ -46,7 +46,7 @@ export const BADGE_INFO: Record<BadgeId, { label: string; description: string }>
   musician: { label: "Músico", description: "Artista ou produtor musical." },
 };
 
-export function isBadgeId(v: unknown): v is BadgeId {
+function isBadgeId(v: unknown): v is BadgeId {
   return typeof v === "string" && (BADGE_IDS as readonly string[]).includes(v);
 }
 

@@ -29,6 +29,7 @@ const bodySchema = z.object({ username: usernameSchema, liked: z.boolean() });
 async function findProfile(username: string) {
   return prisma.profile.findFirst({
     where: { user: { username: { equals: username, mode: "insensitive" }, ...notBannedWhere() } },
+    orderBy: { user: { createdAt: "asc" } },
     select: { id: true, userId: true, likesCount: true },
   });
 }

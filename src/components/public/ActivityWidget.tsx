@@ -108,12 +108,37 @@ const FALLBACK_POLL_MS = 30_000;
 /** Enquanto o dono está online e alguém vê o perfil, o "visto por último" é renovado nesse intervalo. */
 const PRESENCE_SYNC_MS = 60_000;
 
+// Dados da Lanyard vêm de terceiros: cada pedaço que vira URL é validado antes (IDs numéricos do
+// Discord, hashes de imagem) e a URL final precisa continuar no host e na pasta esperados.
+const SNOWFLAKE = /^\d{5,25}$/;
+const IMAGE_HASH = /^(a_)?[0-9a-f]{32}$/i;
+const SPOTIFY_ID = /^[A-Za-z0-9]{10,64}$/;
+
+const ok = (re: RegExp, v: string | null | undefined): v is string => !!v && re.test(v);
+
+/** Monta a URL e confere, já normalizada (sem "../" nem "%2e%2e"), que segue em `origin` + `prefix`. */
+function cdnUrl(origin: string, prefix: string, rest: string): string | null {
+  try {
+    const url = new URL(prefix + rest, origin);
+    return url.origin === origin && url.pathname.startsWith(prefix) ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
 function activityImage(activity: LanyardActivity): string | null {
   const img = activity.assets?.large_image;
   if (!img) return null;
-  if (img.startsWith("mp:external/")) return `https://media.discordapp.net/external/${img.slice("mp:external/".length)}`;
-  if (img.startsWith("spotify:")) return `https://i.scdn.co/image/${img.slice("spotify:".length)}`;
-  return activity.application_id ? `https://cdn.discordapp.com/app-assets/${activity.application_id}/${img}.png` : null;
+  if (img.startsWith("mp:external/")) {
+    return cdnUrl("https://media.discordapp.net", "/external/", img.slice("mp:external/".length));
+  }
+  if (img.startsWith("spotify:")) {
+    const id = img.slice("spotify:".length);
+    return ok(SPOTIFY_ID, id) ? `https://i.scdn.co/image/${id}` : null;
+  }
+  return ok(SNOWFLAKE, activity.application_id) && ok(SNOWFLAKE, img)
+    ? `https://cdn.discordapp.com/app-assets/${activity.application_id}/${img}.png`
+    : null;
 }
 
 function badgesOf(flags: number | undefined) {
@@ -324,11 +349,13 @@ export default function ActivityWidget({
   if (!spotify && !activity && !manualText && !lanyard) return null;
 
   const user = lanyard?.discord_user;
-  const avatar = user?.avatar
-    ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.${user.avatar.startsWith("a_") ? "gif" : "png"}?size=128`
-    : fallbackAvatarUrl;
-  const decoration = user?.avatar_decoration_data?.asset
-    ? `https://cdn.discordapp.com/avatar-decoration-presets/${user.avatar_decoration_data.asset}.png?size=128&passthrough=true`
+  const avatar =
+    user && ok(SNOWFLAKE, user.id) && ok(IMAGE_HASH, user.avatar)
+      ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.${user.avatar.startsWith("a_") ? "gif" : "png"}?size=128`
+      : fallbackAvatarUrl;
+  const decorationAsset = user?.avatar_decoration_data?.asset;
+  const decoration = ok(IMAGE_HASH, decorationAsset)
+    ? `https://cdn.discordapp.com/avatar-decoration-presets/${decorationAsset}.png?size=128&passthrough=true`
     : null;
   const name = user ? user.global_name || user.username : fallbackName;
   const status: DiscordStatus = lanyard?.discord_status ?? "online";
@@ -340,7 +367,7 @@ export default function ActivityWidget({
   let customEmoji: string | null = null;
   if (custom) {
     customText = custom.state ?? null;
-    if (custom.emoji?.id) {
+    if (ok(SNOWFLAKE, custom.emoji?.id)) {
       customEmoji = `https://cdn.discordapp.com/emojis/${custom.emoji.id}.${custom.emoji.animated ? "gif" : "png"}?size=32`;
     } else if (custom.emoji?.name) {
       customText = [custom.emoji.name, customText].filter(Boolean).join(" ");
@@ -437,7 +464,7 @@ export default function ActivityWidget({
                 className="flex shrink-0 items-center gap-[5px] rounded-[7.5px] bg-white/10 px-[clamp(5px,1.22cqi,7.5px)] py-px text-[clamp(12px,2.37cqi,14.5px)] leading-[1.5] font-semibold text-neutral-200"
                 title="Tag de servidor"
               >
-                {tag.badge && tag.identity_guild_id && (
+                {ok(IMAGE_HASH, tag.badge) && ok(SNOWFLAKE, tag.identity_guild_id) && (
                   // eslint-disable-next-line @next/next/no-img-element -- imagem externa (Discord CDN)
                   <img
                     src={`https://cdn.discordapp.com/guild-tag-badges/${tag.identity_guild_id}/${tag.badge}.png?size=32`}

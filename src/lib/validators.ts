@@ -1,7 +1,6 @@
 import { z } from "zod";
-import { ACTIVITY_TYPES, BACKGROUND_TYPES, SOCIAL_PLATFORMS } from "@/types";
+import { ACTIVITY_TYPES, SOCIAL_PLATFORMS } from "@/types";
 import { DISCORD_ID_RE } from "@/lib/utils";
-import { LOCAL_MEDIA_ASSETS } from "@/lib/media-rules";
 import { HEX_COLOR_RE } from "@/lib/card-surface";
 import { BACKGROUND_EFFECTS } from "@/lib/background-effects";
 import { DISPLAY_NAME_EFFECTS, DISPLAY_NAME_FONTS } from "@/lib/display-name";
@@ -48,31 +47,11 @@ function isHttpsUrl(value: string): boolean {
 }
 
 /** URL externa estrita: apenas https://, sem credenciais embutidas. Bloqueia javascript:, data:, http:, etc. */
-export const httpsUrl = z
+const httpsUrl = z
   .string()
   .trim()
   .max(2048, "URL muito longa.")
   .refine(isHttpsUrl, "Use uma URL válida começando com https://");
-
-// Arquivo enviado no modo de storage local: /uploads/<pasta>/<arquivo>. Sem "..", barras duplas ou query.
-const LOCAL_UPLOAD = /^\/uploads(\/[a-zA-Z0-9._-]+)+$/;
-
-/** Caminho local aceito: só os assets padrão da allowlist ou arquivos de /uploads/ (nunca rotas do app). */
-function isLocalMedia(v: string): boolean {
-  return LOCAL_MEDIA_ASSETS.has(v) || (LOCAL_UPLOAD.test(v) && !v.includes(".."));
-}
-
-/** URL de mídia: https:// (R2) ou asset local. String vazia/null remove a mídia. */
-export const mediaUrl = z
-  .string()
-  .trim()
-  .max(2048)
-  .refine(
-    (v) => v === "" || isHttpsUrl(v) || isLocalMedia(v),
-    "Mídia deve ser uma URL https:// ou um arquivo local.",
-  )
-  .transform((v) => (v === "" ? null : v))
-  .nullable();
 
 // ---------------------------------------------------------------------------
 // Schemas de entrada
@@ -88,12 +67,42 @@ export const usernameSchema = z
   // Nomes só de pontuação ("...", "---") viram URLs confusas e fáceis de imitar.
   .regex(/[a-zA-Z0-9]/, "Usuário precisa ter ao menos uma letra ou número.");
 
+/**
+ * Nome NOVO (cadastro, Admin, checagem de disponibilidade): além do formato, sem ponto no começo/fim
+ * nem pontos seguidos (".well-known", "a..b"). Contas antigas continuam entrando com o formato acima.
+ */
+export const newUsernameSchema = usernameSchema.pipe(
+  z
+    .string()
+    .refine((v) => !v.startsWith(".") && !v.endsWith("."), "Usuário não pode começar nem terminar com ponto.")
+    .refine((v) => !v.includes(".."), "Usuário não pode ter pontos seguidos."),
+);
+
+// Senhas mais usadas (vazamentos públicos) que passariam no tamanho mínimo.
+const COMMON_PASSWORDS: ReadonlySet<string> = new Set([
+  "12345678", "123456789", "1234567890", "12341234", "11111111", "00000000", "87654321", "123123123",
+  "password", "password1", "password123", "qwerty123", "qwertyuiop", "abc12345", "iloveyou", "admin123",
+  "senha123", "senha1234", "mudar123", "brasil123", "teste123", "flamengo",
+]);
+
+/** Senha nova: 8 a 128 caracteres e fora da lista das mais comuns. */
+const newPassword = z
+  .string()
+  .min(8, "Senha deve ter ao menos 8 caracteres.")
+  .max(128, "Senha muito longa.")
+  .refine((v) => !COMMON_PASSWORDS.has(v.toLowerCase()), "Senha muito comum. Escolha outra.");
+
+/** A senha não pode ser o próprio usuário nem o e-mail (sem diferenciar maiúsculas). */
+export function passwordMatchesIdentity(password: string, ...identity: (string | null | undefined)[]): boolean {
+  const p = password.trim().toLowerCase();
+  return identity.some((v) => !!v && (p === v.toLowerCase() || p === v.toLowerCase().split("@")[0]));
+}
+
+const IDENTITY_PASSWORD_MSG = "A senha não pode ser igual ao usuário ou ao e-mail.";
+
 export const loginSchema = z.object({
   username: usernameSchema,
-  password: z
-    .string()
-    .min(6, "Senha deve ter ao menos 6 caracteres.")
-    .max(128, "Senha muito longa."),
+  password: newPassword,
 });
 
 /** Porcentagem inteira de 0 a 100 (transparência e desfoque do card público). */
@@ -113,11 +122,8 @@ export const profileUpdateSchema = z
     displayNameEffect: z.enum(DISPLAY_NAME_EFFECTS),
     bio: optionalText(160),
     location: optionalText(60),
-    avatarUrl: mediaUrl,
+    // Avatar, cursor e fundo (URL e tipo) NÃO entram aqui: só por /api/upload, que confere a posse do arquivo.
     hasHaloEffect: z.boolean(),
-    customCursorUrl: mediaUrl,
-    backgroundType: z.enum(BACKGROUND_TYPES),
-    backgroundUrl: mediaUrl,
     backgroundEffect: z.enum(BACKGROUND_EFFECTS),
     discordUserId: z
       .string()
@@ -189,7 +195,15 @@ export const idSchema = z.uuid("ID inválido.");
 /** ULTRA não está entre as opções: o painel nunca consegue atribuí-lo. */
 export const assignableRoleSchema = z.enum(ASSIGNABLE_ROLES, "Privilégio inválido.");
 
-export const adminCreateUserSchema = loginSchema.extend({ role: assignableRoleSchema }).strict();
+export const adminCreateUserSchema = loginSchema
+  .extend({ username: newUsernameSchema, role: assignableRoleSchema })
+  .strict()
+  .refine((d) => !passwordMatchesIdentity(d.password, d.username), { path: ["password"], message: IDENTITY_PASSWORD_MSG });
+
+/** Confirmação de senha: o erro aparece no campo de confirmação. */
+const PASSWORD_MISMATCH = { path: ["confirmPassword"], message: "As senhas não coincidem." };
+const newPasswordConfirmed = (d: { newPassword: string; confirmPassword: string }) =>
+  d.newPassword === d.confirmPassword;
 
 /** Troca da própria senha: exige a atual e a nova duas vezes (iguais e diferente da atual). */
 export const changePasswordSchema = z
@@ -199,10 +213,7 @@ export const changePasswordSchema = z
     confirmPassword: z.string(),
   })
   .strict()
-  .refine((d) => d.newPassword === d.confirmPassword, {
-    path: ["confirmPassword"],
-    message: "As senhas não coincidem.",
-  })
+  .refine(newPasswordConfirmed, PASSWORD_MISMATCH)
   .refine((d) => d.newPassword !== d.currentPassword, {
     path: ["newPassword"],
     message: "A nova senha precisa ser diferente da atual.",
@@ -215,10 +226,7 @@ export const setPasswordSchema = z
     confirmPassword: z.string(),
   })
   .strict()
-  .refine((d) => d.newPassword === d.confirmPassword, {
-    path: ["confirmPassword"],
-    message: "As senhas não coincidem.",
-  });
+  .refine(newPasswordConfirmed, PASSWORD_MISMATCH);
 
 // ---------------------------------------------------------------------------
 // Cadastro, login e verificação por e-mail
@@ -243,15 +251,16 @@ export const loginIdentifierSchema = z
 
 export const signupSchema = z
   .object({
-    username: usernameSchema,
+    username: newUsernameSchema,
     email: emailSchema,
     password: loginSchema.shape.password,
     confirmPassword: z.string(),
   })
   .strict()
-  .refine((d) => d.password === d.confirmPassword, {
-    path: ["confirmPassword"],
-    message: "As senhas não coincidem.",
+  .refine((d) => d.password === d.confirmPassword, PASSWORD_MISMATCH)
+  .refine((d) => !passwordMatchesIdentity(d.password, d.username, d.email), {
+    path: ["password"],
+    message: IDENTITY_PASSWORD_MSG,
   });
 
 /** Código de verificação: exatamente 6 dígitos (espaços colados junto são ignorados). */
@@ -276,10 +285,7 @@ export const resetPasswordSchema = z
     confirmPassword: z.string(),
   })
   .strict()
-  .refine((d) => d.newPassword === d.confirmPassword, {
-    path: ["confirmPassword"],
-    message: "As senhas não coincidem.",
-  });
+  .refine(newPasswordConfirmed, PASSWORD_MISMATCH);
 
 /** Troca/cadastro de e-mail pelo painel. A senha atual é exigida quando a conta tem senha. */
 export const changeEmailSchema = z

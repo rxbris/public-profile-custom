@@ -5,6 +5,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { hashPassword, requireRole, revokeSessions } from "@/lib/auth";
 import { runAction } from "@/lib/action-utils";
+import { invalidateOpenChallenges } from "@/lib/auth-challenge";
 import { deleteByPublicUrl } from "@/lib/storage";
 import { revalidateProfilePages } from "@/lib/revalidate";
 import { BAN_DURATIONS, ROLE_LABELS } from "@/lib/roles";
@@ -156,8 +157,9 @@ export async function banUser(id: unknown, input: unknown): Promise<ActionResult
       },
     });
     if (count === 0) return { ok: false, error: "Usuário não encontrado." };
-    // Derruba as sessões abertas na hora (todos os dispositivos).
+    // Derruba as sessões abertas na hora (todos os dispositivos) e os códigos pendentes.
     await revokeSessions(res.target.id);
+    await invalidateOpenChallenges(res.target.id);
 
     refresh(res.target.username);
     return {

@@ -9,8 +9,9 @@ export function revalidateProfilePages(username?: string | null): void {
   revalidatePath("/(public)/[username]", "page");
   if (username) {
     const normalized = username.toLowerCase();
-    revalidatePath(`/${username}`);
     revalidatePath(`/${normalized}`);
+    // Conta antiga com maiúsculas: a URL digitada com a caixa original também tem cache próprio.
+    if (username !== normalized) revalidatePath(`/${username}`);
     revalidateTag(`profile:${normalized}`, { expire: 0 });
   } else {
     revalidateTag("profiles", { expire: 0 });

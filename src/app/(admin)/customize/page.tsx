@@ -27,8 +27,6 @@ export default async function AdminPage() {
   // Conta antiga sem e-mail: nada do painel aparece até cadastrar e confirmar um.
   if (!session.email) return <AddEmailGate username={session.username} />;
 
-  const account = await prisma.user.findUnique({ where: { id: session.userId }, select: { passwordHash: true } });
-
   // Lista de contas: só é consultada (e só chega ao navegador) para o privilégio Ultra.
   const isUltra = session.role === "ULTRA";
   const users = isUltra ? await listUsersForAdmin() : [];
@@ -41,7 +39,7 @@ export default async function AdminPage() {
         views={profile.viewsCount}
         links={profile.socialLinks}
         tracks={profile.tracks}
-        account={{ email: session.email, hasPassword: !!account?.passwordHash }}
+        account={{ email: session.email, hasPassword: session.hasPassword }}
       />
 
       {/* Uma aba por vez: cada seção pesada é carregada sob demanda ao ser aberta */}

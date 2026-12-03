@@ -127,33 +127,40 @@ export function codeEmail(kind: CodeEmailKind, code: string, username?: string):
   };
 }
 
+export type SecurityNoticeKind = "password_changed" | "email_changed" | "signup_attempt";
+
+const NOTICE_COPY: Record<SecurityNoticeKind, { subject: string; body: string; warn: string }> = {
+  password_changed: {
+    subject: "Sua senha foi alterada",
+    body: "A senha da sua conta acabou de ser alterada e as sessões abertas em outros dispositivos foram desconectadas.",
+    warn: `Se não foi você, entre em contato com o suporte do ${BRAND_NAME} imediatamente.`,
+  },
+  email_changed: {
+    subject: "O e-mail da sua conta foi alterado",
+    body: "O e-mail vinculado à sua conta acabou de ser trocado. As sessões abertas foram desconectadas e, a partir de agora, os códigos de verificação vão para o novo e-mail.",
+    warn: `Se não foi você, entre em contato com o suporte do ${BRAND_NAME} imediatamente.`,
+  },
+  signup_attempt: {
+    subject: "Tentativa de cadastro com o seu e-mail",
+    body: "Alguém tentou criar uma conta nova usando este e-mail, mas ele já está vinculado à sua conta. Nenhuma conta nova foi criada.",
+    warn: "Se foi você, é só entrar normalmente ou usar “Esqueci minha senha”. Se não foi, ignore este aviso.",
+  },
+};
+
 /** Aviso enviado DEPOIS de uma mudança sensível: quem não reconhece fica sabendo na hora. */
-export function securityNoticeEmail(
-  kind: "password_changed" | "email_changed",
-  username: string,
-): Omit<MailMessage, "to"> {
-  const copy =
-    kind === "password_changed"
-      ? {
-          subject: "Sua senha foi alterada",
-          body: "A senha da sua conta acabou de ser alterada e as sessões abertas em outros dispositivos foram desconectadas.",
-        }
-      : {
-          subject: "O e-mail da sua conta foi alterado",
-          body: "O e-mail vinculado à sua conta acabou de ser trocado. A partir de agora os códigos de verificação vão para o novo e-mail.",
-        };
-  const warn = `Se não foi você, entre em contato com o suporte do ${BRAND_NAME} imediatamente.`;
+function securityNoticeEmail(kind: SecurityNoticeKind, username: string): Omit<MailMessage, "to"> {
+  const copy = NOTICE_COPY[kind];
   return {
     subject: `${copy.subject} · ${BRAND_NAME}`,
-    text: `Olá, ${username}!\n\n${copy.body}\n\n${warn}`,
-    html: layout(copy.subject, paragraph(`Olá, ${username}!`) + paragraph(copy.body) + paragraph(warn)),
+    text: `Olá, ${username}!\n\n${copy.body}\n\n${copy.warn}`,
+    html: layout(copy.subject, paragraph(`Olá, ${username}!`) + paragraph(copy.body) + paragraph(copy.warn)),
   };
 }
 
 /** Avisos de segurança não podem derrubar a operação que já foi concluída: falha só vai para o log. */
 export async function sendSecurityNotice(
   to: string | null,
-  kind: "password_changed" | "email_changed",
+  kind: SecurityNoticeKind,
   username: string,
 ): Promise<void> {
   if (!to) return;

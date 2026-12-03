@@ -37,8 +37,6 @@ type ProfileFields = {
 };
 
 
-const inputClass = inputBase;
-
 /** Compara os campos editáveis (o contador de views muda sozinho e não conta como edição). */
 function sameFields(a: ProfileFields, b: ProfileFields): boolean {
   return (Object.keys(a) as (keyof ProfileFields)[]).every((k) => k === "viewsCount" || a[k] === b[k]);
@@ -140,7 +138,7 @@ export default function ProfileEditor({
             required
             disabled={nameLocked}
             title={nameLocked ? `Liberado em ${formatDate(nextNameChangeAt!)}` : undefined}
-            className={cn(inputClass, "disabled:cursor-not-allowed disabled:opacity-60", fieldError("displayName") ? inputErr : inputOk)}
+            className={cn(inputBase, "disabled:cursor-not-allowed disabled:opacity-60", fieldError("displayName") ? inputErr : inputOk)}
           />
         </Field>
         <div className={`${cardClass} space-y-2 p-3 text-xs leading-relaxed text-neutral-400`}>
@@ -170,7 +168,7 @@ export default function ProfileEditor({
             onChange={(e) => set("bio", e.target.value)}
             maxLength={160}
             rows={3}
-            className={cn(inputClass, "resize-none", fieldError("bio") ? inputErr : inputOk)}
+            className={cn(inputBase, "resize-none", fieldError("bio") ? inputErr : inputOk)}
           />
         </Field>
         <Field label="Localização" error={fieldError("location")}>
@@ -178,7 +176,7 @@ export default function ProfileEditor({
             value={form.location}
             onChange={(e) => set("location", e.target.value)}
             maxLength={60}
-            className={cn(inputClass, fieldError("location") ? inputErr : inputOk)}
+            className={cn(inputBase, fieldError("location") ? inputErr : inputOk)}
           />
         </Field>
 
@@ -193,7 +191,7 @@ export default function ProfileEditor({
               inputMode="numeric"
               maxLength={20}
               placeholder="ex.: 94490510688792576"
-              className={cn(inputClass, fieldError("discordUserId") ? inputErr : inputOk)}
+              className={cn(inputBase, fieldError("discordUserId") ? inputErr : inputOk)}
             />
           </Field>
           <div className={`${cardClass} space-y-4 p-4`}>
@@ -223,7 +221,7 @@ export default function ProfileEditor({
                 <select
                   value={form.manualActivityType}
                   onChange={(e) => set("manualActivityType", e.target.value as ProfileFields["manualActivityType"])}
-                  className={cn(inputClass, inputOk, selectClass, "disabled:cursor-not-allowed")}
+                  className={cn(inputBase, inputOk, selectClass, "disabled:cursor-not-allowed")}
                 >
                   <option value="LISTENING">Ouvindo</option>
                   <option value="PLAYING">Jogando</option>
@@ -235,29 +233,22 @@ export default function ProfileEditor({
                   onChange={(e) => set("manualStatusText", e.target.value)}
                   maxLength={80}
                   placeholder="DMMCR — rxbris"
-                  className={cn(inputClass, "disabled:cursor-not-allowed", fieldError("manualStatusText") ? inputErr : inputOk)}
+                  className={cn(inputBase, "disabled:cursor-not-allowed", fieldError("manualStatusText") ? inputErr : inputOk)}
                 />
               </Field>
             </fieldset>
 
-            <label
-              className="flex items-center gap-3 border-t border-white/10 pt-3 text-sm text-neutral-300"
-              title="Controlado pela opção “Usar atividade manual”"
-            >
-              <Switch
-                checked={!form.manualMode}
-                onChange={() => undefined}
-                disabled
-                label="Mostrar status do Discord em tempo real"
-              />
-              <span>
-                Mostrar status do Discord em tempo real
-                <span className="block text-[11px] text-neutral-500">
-                  {form.manualMode ? "Desligado pela atividade manual." : "Ligado automaticamente."}
-                  {!form.manualMode && !form.discordUserId && " Informe o ID do Discord acima."}
-                </span>
+            {/* Só informativo: o status do Discord é o oposto da opção "Usar atividade manual" acima. */}
+            <p className="border-t border-white/10 pt-3 text-sm text-neutral-300">
+              Status do Discord em tempo real:{" "}
+              <span className={form.manualMode ? "text-neutral-500" : "text-emerald-300"}>
+                {form.manualMode ? "desligado" : "ligado"}
               </span>
-            </label>
+              <span className="block text-[11px] text-neutral-500">
+                {form.manualMode ? "Desligado pela atividade manual." : "Ligado automaticamente."}
+                {!form.manualMode && !form.discordUserId && " Informe o ID do Discord acima."}
+              </span>
+            </p>
           </div>
         </div>
 

@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify, SignJWT } from "jose";
+import { jwtSecretKey } from "@/lib/secret";
 
 /**
  * Login com Google direto (OAuth 2.0 + OpenID Connect, fluxo "authorization code" com PKCE),
@@ -21,9 +22,14 @@ export function googleConfigured(): boolean {
   return !!process.env.GOOGLE_CLIENT_ID && !!process.env.GOOGLE_CLIENT_SECRET;
 }
 
-/** GOOGLE_REDIRECT_URI fixa o endereço (ex.: atrás de proxy); sem ela, usa a origem da requisição. */
-export function googleRedirectUri(origin: string): string {
-  return process.env.GOOGLE_REDIRECT_URI ?? `${origin.replace(/\/+$/, "")}/api/auth/google/callback`;
+/**
+ * GOOGLE_REDIRECT_URI fixa o endereço (recomendado em produção); sem ela, usa SITE_URL e, por último,
+ * a origem da requisição (que depende do header Host — aceitável só em desenvolvimento).
+ */
+function googleRedirectUri(origin: string): string {
+  if (process.env.GOOGLE_REDIRECT_URI) return process.env.GOOGLE_REDIRECT_URI;
+  const base = process.env.SITE_URL || origin;
+  return `${base.replace(/\/+$/, "")}/api/auth/google/callback`;
 }
 
 const b64url = (buf: Buffer) => buf.toString("base64url");
@@ -33,6 +39,37 @@ export type OAuthState = { state: string; verifier: string; nonce: string };
 /** Valores de uso único que amarram a ida ao Google com a volta (CSRF, PKCE e replay do id_token). */
 export function newOAuthState(): OAuthState {
   return { state: b64url(randomBytes(32)), verifier: b64url(randomBytes(48)), nonce: b64url(randomBytes(32)) };
+}
+
+const STATE_AUDIENCE = "google-oauth-state";
+export const GOOGLE_STATE_TTL_S = 10 * 60;
+
+/** O state/PKCE/nonce vai num JWT assinado (mesmo padrão do g_signup): o cookie não pode ser montado à mão. */
+export async function signOAuthState(s: OAuthState): Promise<string> {
+  return new SignJWT({ state: s.state, verifier: s.verifier, nonce: s.nonce })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuer("biolink")
+    .setAudience(STATE_AUDIENCE)
+    .setIssuedAt()
+    .setExpirationTime(`${GOOGLE_STATE_TTL_S}s`)
+    .sign(jwtSecretKey());
+}
+
+export async function readOAuthState(token: string | undefined): Promise<OAuthState | null> {
+  if (!token) return null;
+  try {
+    const { payload } = await jwtVerify(token, jwtSecretKey(), {
+      algorithms: ["HS256"],
+      issuer: "biolink",
+      audience: STATE_AUDIENCE,
+    });
+    const { state, verifier, nonce } = payload;
+    return typeof state === "string" && typeof verifier === "string" && typeof nonce === "string"
+      ? { state, verifier, nonce }
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 export function googleAuthUrl(origin: string, s: OAuthState): string {
@@ -94,12 +131,6 @@ export async function exchangeGoogleCode(origin: string, code: string, s: OAuthS
 
 const SIGNUP_AUDIENCE = "google-signup";
 
-function secret(): Uint8Array {
-  const value = process.env.JWT_SECRET;
-  if (!value || value.length < 32) throw new Error("JWT_SECRET must be set and have at least 32 characters.");
-  return new TextEncoder().encode(value);
-}
-
 export async function signGoogleSignup(identity: GoogleIdentity): Promise<string> {
   return new SignJWT({ email: identity.email, name: identity.name })
     .setProtectedHeader({ alg: "HS256" })
@@ -108,13 +139,13 @@ export async function signGoogleSignup(identity: GoogleIdentity): Promise<string
     .setAudience(SIGNUP_AUDIENCE)
     .setIssuedAt()
     .setExpirationTime(`${GOOGLE_SIGNUP_TTL_S}s`)
-    .sign(secret());
+    .sign(jwtSecretKey());
 }
 
 export async function readGoogleSignup(token: string | undefined): Promise<GoogleIdentity | null> {
   if (!token) return null;
   try {
-    const { payload } = await jwtVerify(token, secret(), {
+    const { payload } = await jwtVerify(token, jwtSecretKey(), {
       algorithms: ["HS256"],
       issuer: "biolink",
       audience: SIGNUP_AUDIENCE,

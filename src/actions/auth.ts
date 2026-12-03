@@ -1,8 +1,8 @@
 "use server";
 
-import { randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
@@ -16,7 +16,14 @@ import {
   verifySession,
 } from "@/lib/auth";
 import { runAction } from "@/lib/action-utils";
-import { createChallenge, resendChallenge, verifyChallenge } from "@/lib/auth-challenge";
+import {
+  allowMail,
+  createChallenge,
+  createDecoyChallenge,
+  invalidateOpenChallenges,
+  resendChallenge,
+  verifyChallenge,
+} from "@/lib/auth-challenge";
 import { maskEmail, sendSecurityNotice } from "@/lib/email";
 import { GOOGLE_SIGNUP_COOKIE, readGoogleSignup } from "@/lib/google-oauth";
 import { consumeRateLimit, hashKey, trustedClientIp } from "@/lib/rate-limit";
@@ -27,6 +34,7 @@ import {
   fieldErrorsOf,
   idSchema,
   loginIdentifierSchema,
+  newUsernameSchema,
   resetPasswordSchema,
   signupSchema,
   usernameSchema,
@@ -47,6 +55,7 @@ const ACCOUNT_LIMIT = { max: 10, windowMs: 15 * 60_000 };
 const CODE_IP_LIMIT = { max: 20, windowMs: 10 * 60_000 };
 const SIGNUP_IP_LIMIT = { max: 10, windowMs: 60 * 60_000 };
 const RESET_IP_LIMIT = { max: 5, windowMs: 15 * 60_000 };
+const RESEND_IP_LIMIT = { max: 10, windowMs: 10 * 60_000 };
 const USERNAME_CHECK_LIMIT = { max: 60, windowMs: 60_000 };
 
 type Limit = { key: string; max: number; windowMs: number };
@@ -110,18 +119,19 @@ function finish<T extends WithRedirect>(res: ActionResult<T>): ActionResult<T> {
 
 export async function loginAction(input: unknown): Promise<ActionResult<CodeStep & WithRedirect>> {
   const res = await runAction<CodeStep & WithRedirect>("login", async () => {
-    const raw = (input ?? {}) as { identifier?: unknown };
-    const identifier = typeof raw.identifier === "string" ? raw.identifier.trim().toLowerCase().slice(0, 254) : "";
-    const blocked = await limited([
-      { key: `login:acct:${hashKey(identifier)}`, ...ACCOUNT_LIMIT },
-      ...(await ipKey("login", IP_LIMIT)),
-    ]);
-    if (blocked) return { ok: false, error: blocked };
+    const ipBlocked = await limited(await ipKey("login", IP_LIMIT));
+    if (ipBlocked) return { ok: false, error: ipBlocked };
 
     const parsed = loginIdentifierSchema.safeParse(input);
     if (!parsed.success) return { ok: false, error: "Usuário/e-mail ou senha inválidos." };
 
     const user = await findUserForLogin(parsed.data.identifier);
+    // Por conta: pelo id quando ela existe (usuário e e-mail somam no MESMO limite); sem conta, pelo
+    // identificador digitado — quem não existe também é limitado, com a mesma resposta.
+    const acctKey = user ? `login:user:${user.id}` : `login:acct:${hashKey(parsed.data.identifier.toLowerCase())}`;
+    const blocked = await limited([{ key: acctKey, ...ACCOUNT_LIMIT }]);
+    if (blocked) return { ok: false, error: blocked };
+
     // Conta sem senha (criada pelo Google) também cai aqui, com o mesmo tempo de resposta.
     const valid = await verifyPassword(parsed.data.password, user?.passwordHash ?? null);
     if (!user || !valid) return { ok: false, error: "Usuário/e-mail ou senha inválidos." };
@@ -166,13 +176,13 @@ export async function verifyLoginCode(input: unknown): Promise<ActionResult<With
 /** Reenvio dos fluxos sem sessão (login, cadastro, esqueci a senha). */
 export async function resendCode(challengeId: unknown): Promise<ActionResult> {
   return runAction("resend code", async () => {
+    const blocked = await limited(await ipKey("resend", RESEND_IP_LIMIT));
+    if (blocked) return { ok: false, error: blocked };
     const id = idSchema.safeParse(challengeId);
     if (!id.success) return { ok: false, error: "Código inválido. Recomece a operação." };
+    // Os desafios fictícios (cadastro/esqueci a senha) seguem o mesmo cooldown e limite de reenvios.
     const r = await resendChallenge(id.data, { purposes: ["LOGIN", "SIGNUP", "PASSWORD_RESET"] });
-    if (r.ok) return { ok: true, message: r.message };
-    // Desafio inexistente = o fictício do "esqueci a senha": responde igual a um real, sem revelar nada.
-    if ("notFound" in r) return { ok: true, message: "Enviamos um novo código." };
-    return r;
+    return r.ok ? { ok: true, message: r.message } : r;
   });
 }
 
@@ -182,17 +192,19 @@ export async function resendCode(challengeId: unknown): Promise<ActionResult> {
 
 export type UsernameStatus = { available: boolean; message: string };
 
+/** Disponibilidade de um nome NOVO. "Indisponível" não diz se a conta está ativa, banida ou é reservada. */
 async function usernameStatus(raw: unknown): Promise<UsernameStatus> {
-  const parsed = usernameSchema.safeParse(raw);
+  const parsed = newUsernameSchema.safeParse(raw);
   if (!parsed.success) return { available: false, message: parsed.error.issues[0]?.message ?? "Usuário inválido." };
   const username = normalizeUsername(parsed.data);
-  if (isReservedUsername(username)) return { available: false, message: "Este nome é reservado pelo site." };
-  const taken = await prisma.user.findFirst({
-    where: { username: { equals: username, mode: "insensitive" } },
-    select: { id: true },
-  });
+  const taken =
+    isReservedUsername(username) ||
+    !!(await prisma.user.findFirst({
+      where: { username: { equals: username, mode: "insensitive" } },
+      select: { id: true },
+    }));
   return taken
-    ? { available: false, message: "Este usuário já existe. Escolha outro." }
+    ? { available: false, message: "Este nome de usuário não está disponível. Escolha outro." }
     : { available: true, message: "Usuário disponível." };
 }
 
@@ -224,18 +236,27 @@ export async function signupAction(input: unknown): Promise<ActionResult<CodeSte
 
     const status = await usernameStatus(username);
     if (!status.available) return { ok: false, error: status.message, fieldErrors: { username: [status.message] } };
-    if (await prisma.user.findUnique({ where: { email }, select: { id: true } })) {
-      const msg = "Este e-mail já está vinculado a uma conta. Entre ou use “Esqueci minha senha”.";
-      return { ok: false, error: msg, fieldErrors: { email: [msg] } };
+
+    // E-mail já cadastrado: a tela é a MESMA (digitar o código), mas o dono recebe um aviso em vez de
+    // um código e o desafio é fictício. Ninguém descobre por aqui quais e-mails têm conta.
+    const existing = await prisma.user.findUnique({ where: { email }, select: { username: true } });
+    if (existing) {
+      const mailBlocked = await allowMail(email);
+      if (mailBlocked) return mailBlocked;
+      await hashPassword(parsed.data.password); // mesmo custo de CPU do caminho real
+      const challengeId = await createDecoyChallenge("SIGNUP", email);
+      after(() => sendSecurityNotice(email, "signup_attempt", existing.username));
+      return { ok: true, data: { challengeId, maskedEmail: maskEmail(email) } };
     }
 
     // A conta só nasce depois do código: até lá o hash da senha fica no desafio (expira em 10 min).
+    // O bcrypt só roda depois do limite de e-mail (payload adiado).
     const ch = await createChallenge({
       purpose: "SIGNUP",
       userId: null,
       email,
       username,
-      payload: { username, passwordHash: await hashPassword(parsed.data.password) },
+      payload: async () => ({ username, passwordHash: await hashPassword(parsed.data.password) }),
     });
     if (!ch.ok) return ch;
     return { ok: true, data: { challengeId: ch.id, maskedEmail: maskEmail(email) } };
@@ -293,7 +314,8 @@ export async function verifySignupCode(input: unknown): Promise<ActionResult<Wit
 
 /**
  * A resposta é sempre igual (exista a conta ou não): ninguém descobre por aqui quais contas existem.
- * Sem conta com e-mail, devolvemos um desafio fictício que nunca aceita código.
+ * Sem conta com e-mail (ou com o limite de e-mails estourado), devolvemos um desafio fictício que segue
+ * as mesmas regras de reenvio de um real e nunca aceita código.
  */
 export async function forgotPasswordAction(input: unknown): Promise<ActionResult<CodeStep>> {
   return runAction<CodeStep>("forgot password", async () => {
@@ -316,10 +338,10 @@ export async function forgotPasswordAction(input: unknown): Promise<ActionResult
         email: user.email,
         username: user.username,
       });
-      if (!ch.ok) return ch;
-      return { ok: true, data: { challengeId: ch.id, maskedEmail: null } };
+      if (ch.ok) return { ok: true, data: { challengeId: ch.id, maskedEmail: null } };
     }
-    return { ok: true, data: { challengeId: randomUUID(), maskedEmail: null } };
+    const decoyKey = `decoy:${hashKey(identifier.data.toLowerCase())}`;
+    return { ok: true, data: { challengeId: await createDecoyChallenge("PASSWORD_RESET", decoyKey), maskedEmail: null } };
   });
 }
 
@@ -343,6 +365,7 @@ export async function resetPasswordAction(input: unknown): Promise<ActionResult>
       select: { id: true, username: true, email: true },
     });
     await forgetTrustedDevices(user.id);
+    await invalidateOpenChallenges(user.id);
     await sendSecurityNotice(user.email, "password_changed", user.username);
     return { ok: true, message: "Senha redefinida. Entre com a nova senha." };
   });
@@ -354,6 +377,8 @@ export async function resetPasswordAction(input: unknown): Promise<ActionResult>
 
 export async function completeGoogleSignup(input: unknown): Promise<ActionResult<WithRedirect>> {
   const res = await runAction<WithRedirect>("google signup", async () => {
+    const blocked = await limited(await ipKey("signup", SIGNUP_IP_LIMIT));
+    if (blocked) return { ok: false, error: blocked };
     const store = await cookies();
     const identity = await readGoogleSignup(store.get(GOOGLE_SIGNUP_COOKIE)?.value);
     if (!identity) return { ok: false, error: "O tempo para concluir acabou. Entre com o Google novamente." };

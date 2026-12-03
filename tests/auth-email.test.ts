@@ -14,9 +14,9 @@ test("emailSchema normaliza para minúsculas e recusa formatos inválidos", () =
 });
 
 test("signupSchema exige usuário válido, e-mail, senha mínima e confirmação igual", () => {
-  const ok = { username: "rubris", email: "r@x.com", password: "senha123", confirmPassword: "senha123" };
+  const ok = { username: "rubris", email: "r@x.com", password: "minhasenha9", confirmPassword: "minhasenha9" };
   assert.equal(signupSchema.safeParse(ok).success, true);
-  const mismatch = signupSchema.safeParse({ ...ok, confirmPassword: "outra123" });
+  const mismatch = signupSchema.safeParse({ ...ok, confirmPassword: "outra12345" });
   assert.deepEqual(mismatch.error?.issues.map((i) => i.path.join(".")), ["confirmPassword"]);
   assert.equal(signupSchema.safeParse({ ...ok, username: "a b" }).success, false);
   assert.equal(signupSchema.safeParse({ ...ok, password: "123", confirmPassword: "123" }).success, false);
@@ -37,9 +37,9 @@ test("codeSchema aceita exatamente 6 dígitos (ignora espaços)", () => {
 });
 
 test("resetPasswordSchema exige confirmação igual", () => {
-  const base = { challengeId: "4c3c0a64-0000-4000-8000-000000000001", code: "123456", newPassword: "nova123" };
-  assert.equal(resetPasswordSchema.safeParse({ ...base, confirmPassword: "nova123" }).success, true);
-  assert.equal(resetPasswordSchema.safeParse({ ...base, confirmPassword: "outra12" }).success, false);
+  const base = { challengeId: "4c3c0a64-0000-4000-8000-000000000001", code: "123456", newPassword: "nova12345" };
+  assert.equal(resetPasswordSchema.safeParse({ ...base, confirmPassword: "nova12345" }).success, true);
+  assert.equal(resetPasswordSchema.safeParse({ ...base, confirmPassword: "outra1234" }).success, false);
 });
 
 test("maskEmail mostra só o começo do e-mail", () => {

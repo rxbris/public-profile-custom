@@ -1,22 +1,58 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { banSchema, loginSchema, profileUpdateSchema, usernameSchema } from "@/lib/validators";
-import { isOwnMediaUrl } from "@/lib/storage";
+import {
+  banSchema,
+  loginSchema,
+  newUsernameSchema,
+  profileUpdateSchema,
+  signupSchema,
+  usernameSchema,
+} from "@/lib/validators";
+import { buildObjectKey, kindFromKey, signUploadToken, verifyUploadToken } from "@/lib/storage";
 import { mimeOfFile } from "@/lib/media-rules";
 import { hasPrivilege, isBanActive } from "@/lib/roles";
 import { isReservedUsername } from "@/lib/usernames";
 
-// Regressões das correções do AUDITORIA.md.
+process.env.JWT_SECRET ??= "test-secret-".padEnd(64, "x");
 
-test("mídia local só aceita a allowlist e /uploads/ (bloqueia /logout e outras rotas)", () => {
-  for (const url of ["/logout", "/customize", "/api/upload", "/login", "/icon.svg", "/uploads/../logout"]) {
-    assert.equal(profileUpdateSchema.safeParse({ avatarUrl: url }).success, false, url);
-    assert.equal(isOwnMediaUrl(url), false, url);
+// Regressões das correções das auditorias.
+
+test("updateProfile não aceita campos de mídia (só o commit do upload grava mídia)", () => {
+  for (const field of ["avatarUrl", "backgroundUrl", "customCursorUrl", "backgroundType"]) {
+    assert.equal(profileUpdateSchema.safeParse({ [field]: "/default-bg.mp4" }).success, false, field);
   }
-  for (const url of ["/default-avatar.webp", "/default-bg.mp4"]) {
-    assert.equal(profileUpdateSchema.safeParse({ backgroundUrl: url }).success, true, url);
-    assert.equal(isOwnMediaUrl(url), true, url);
+});
+
+test("token de upload amarra a chave ao perfil, ao tipo e expira", () => {
+  const key = buildObjectKey("avatar", "image/png");
+  const now = Date.now();
+  const token = signUploadToken("perfil-a", "avatar", key, now);
+  assert.equal(verifyUploadToken(token, "perfil-a", "avatar", key, now), true);
+  assert.equal(verifyUploadToken(token, "perfil-b", "avatar", key, now), false, "outro perfil");
+  assert.equal(verifyUploadToken(token, "perfil-a", "cursor", key, now), false, "outro tipo");
+  assert.equal(verifyUploadToken(token, "perfil-a", "avatar", buildObjectKey("avatar", "image/png"), now), false);
+  assert.equal(verifyUploadToken(token, "perfil-a", "avatar", key, now + 61 * 60_000), false, "expirado");
+  assert.equal(verifyUploadToken("", "perfil-a", "avatar", key, now), false);
+  assert.equal(verifyUploadToken(`${token}.x`, "perfil-a", "avatar", key, now), false);
+  assert.equal(kindFromKey(key), "avatar");
+  assert.equal(kindFromKey("../avatar/x.png"), null);
+});
+
+test("novos usernames não começam/terminam com ponto nem têm '..'", () => {
+  for (const bad of [".rubris", "rubris.", "ru..bris"]) {
+    assert.equal(newUsernameSchema.safeParse(bad).success, false, bad);
   }
+  assert.equal(newUsernameSchema.safeParse("ru.bris").success, true);
+});
+
+test("senha nova: mínimo 8, sem senhas comuns e diferente do usuário/e-mail", () => {
+  const base = { username: "rubris99", email: "rubris@example.com", confirmPassword: "" };
+  const ok = (password: string) => signupSchema.safeParse({ ...base, password, confirmPassword: password }).success;
+  assert.equal(ok("curta12"), false);
+  assert.equal(ok("12345678"), false);
+  assert.equal(ok("RUBRIS99"), false);
+  assert.equal(ok("rubris@example.com"), false);
+  assert.equal(ok("cavalo-azul-77"), true);
 });
 
 test("username exige letra ou número e usa o mesmo formato no login", () => {
@@ -24,7 +60,7 @@ test("username exige letra ou número e usa o mesmo formato no login", () => {
     assert.equal(usernameSchema.safeParse(bad).success, false, bad);
   }
   assert.equal(usernameSchema.parse("  rubris  "), "rubris");
-  assert.equal(loginSchema.safeParse({ username: "...", password: "123456" }).success, false);
+  assert.equal(loginSchema.safeParse({ username: "...", password: "senhaforte1" }).success, false);
 });
 
 test("rotas e arquivos do site são nomes reservados", () => {

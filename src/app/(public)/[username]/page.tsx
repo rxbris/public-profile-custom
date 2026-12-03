@@ -36,6 +36,8 @@ async function fetchPublicProfile(normalizedUsername: string): Promise<PublicPro
   const profile = await prisma.profile.findFirst({
     // Conta banida (em vigor) não tem página pública.
     where: { user: { username: { equals: normalizedUsername, mode: "insensitive" }, ...notBannedWhere() } },
+    // Duplicatas antigas de caixa ("Admin"/"admin"): escolha determinística, igual às APIs de views/likes/presence.
+    orderBy: { user: { createdAt: "asc" } },
     include: {
       user: { select: { username: true } },
       socialLinks: {

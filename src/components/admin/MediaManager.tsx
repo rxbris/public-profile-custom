@@ -54,35 +54,47 @@ function clientLimit(file: File): number {
 }
 
 /**
+ * Redesenha a imagem num canvas com o maior lado limitado a `maxDim` (sem ampliar) e a exporta em `type`.
+ * Devolve null (o chamador mantém o original) quando `keep(scale)` diz que não vale a pena ou algo falha.
+ */
+async function redrawImage(
+  file: File,
+  opts: { maxDim: number; type: "image/png" | "image/webp"; quality?: number; keep: (scale: number) => boolean },
+): Promise<{ blob: Blob; scale: number } | null> {
+  try {
+    const bitmap = await createImageBitmap(file);
+    try {
+      const scale = Math.min(1, opts.maxDim / Math.max(bitmap.width, bitmap.height));
+      if (opts.keep(scale)) return null;
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return null;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, opts.type, opts.quality));
+      return blob ? { blob, scale } : null;
+    } finally {
+      bitmap.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
+const renamed = (file: File, blob: Blob, ext: string, type: string) =>
+  new File([blob], file.name.replace(/\.[^.]*$/, "") + ext, { type });
+
+/**
  * PNG de cursor maior que 32×32 é reduzido (mantendo a proporção) antes do envio: assim o perfil
  * usa o cursor nativo do sistema, sem atraso. GIF/WebP vão como estão para não perder a animação.
  * Se não der para processar, envia o original (o perfil limita a 32 px na exibição de qualquer jeito).
  */
 async function shrinkCursor(file: File): Promise<File> {
   if (mimeOfFile(file) !== "image/png") return file;
-  try {
-    const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, CURSOR_DISPLAY_PX / Math.max(bitmap.width, bitmap.height));
-    if (scale === 1) {
-      bitmap.close();
-      return file;
-    }
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      bitmap.close();
-      return file;
-    }
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
-    return blob ? new File([blob], file.name.replace(/\.[^.]*$/, "") + ".png", { type: "image/png" }) : file;
-  } catch {
-    return file;
-  }
+  const out = await redrawImage(file, { maxDim: CURSOR_DISPLAY_PX, type: "image/png", keep: (scale) => scale === 1 });
+  return out ? renamed(file, out.blob, ".png", "image/png") : file;
 }
 
 /**
@@ -92,32 +104,15 @@ async function shrinkCursor(file: File): Promise<File> {
 async function optimizeImageUpload(file: File, maxDim: number): Promise<File> {
   const mime = mimeOfFile(file);
   if (mime !== "image/jpeg" && mime !== "image/png" && mime !== "image/webp") return file;
-  try {
-    const bitmap = await createImageBitmap(file);
-    const largest = Math.max(bitmap.width, bitmap.height);
-    const scale = Math.min(1, maxDim / largest);
+  const out = await redrawImage(file, {
+    maxDim,
+    type: "image/webp",
+    quality: 0.86,
     // Já está compacto e dentro das dimensões: mantém o original.
-    if (scale === 1 && file.size <= 120 * 1024) {
-      bitmap.close();
-      return file;
-    }
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      bitmap.close();
-      return file;
-    }
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", 0.86));
-    if (!blob || (scale === 1 && blob.size >= file.size)) return file;
-    return new File([blob], file.name.replace(/\.[^.]*$/, "") + ".webp", { type: "image/webp" });
-  } catch {
-    return file;
-  }
+    keep: (scale) => scale === 1 && file.size <= 120 * 1024,
+  });
+  if (!out || (out.scale === 1 && out.blob.size >= file.size)) return file;
+  return renamed(file, out.blob, ".webp", "image/webp");
 }
 
 /** Fluxo seguro: sign (servidor valida tipo/tamanho) -> PUT direto com progresso -> commit (servidor valida magic bytes). */
@@ -132,8 +127,14 @@ async function uploadFile(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ action: "sign", kind, contentType: mimeOfFile(file), size: file.size }),
   });
-  const sign = (await signRes.json()) as { key?: string; url?: string; headers?: Record<string, string>; error?: string };
-  if (!signRes.ok || !sign.key || !sign.url) throw new Error(sign.error ?? "Falha ao preparar upload.");
+  const sign = (await signRes.json()) as {
+    key?: string;
+    token?: string;
+    url?: string;
+    headers?: Record<string, string>;
+    error?: string;
+  };
+  if (!signRes.ok || !sign.key || !sign.token || !sign.url) throw new Error(sign.error ?? "Falha ao preparar upload.");
 
   await new Promise<void>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -148,7 +149,7 @@ async function uploadFile(
   const commitRes = await fetch("/api/upload", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action: "commit", kind, key: sign.key, trackId }),
+    body: JSON.stringify({ action: "commit", kind, key: sign.key, token: sign.token, trackId }),
   });
   if (!commitRes.ok) {
     const body = (await commitRes.json().catch(() => ({}))) as { error?: string };

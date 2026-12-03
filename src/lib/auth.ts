@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db";
 import { BCRYPT_COST } from "@/lib/password";
 import { DEFAULT_AVATAR } from "@/lib/media-rules";
 import { hasPrivilege, isBanActive, type Role } from "@/lib/roles";
+import { jwtSecretKey } from "@/lib/secret";
 
 export { hashPassword } from "@/lib/password";
 
@@ -17,7 +18,8 @@ const AUDIENCE = "biolink-admin";
 
 /** userId é a identidade permanente; username pode mudar sem afetar privilégios ou banimentos. */
 /** `email` null = conta antiga sem e-mail: o painel obriga a cadastrar um antes de seguir. */
-export type SessionUser = { userId: string; username: string; role: Role; email: string | null };
+/** `hasPassword` false = conta criada pelo Google que ainda não definiu senha. */
+export type SessionUser = { userId: string; username: string; role: Role; email: string | null; hasPassword: boolean };
 export type TokenClaims = { userId: string; tokenVersion: number };
 
 export class UnauthorizedError extends Error {
@@ -34,12 +36,12 @@ export class ForbiddenError extends Error {
   }
 }
 
-function getSecret(): Uint8Array {
-  const secret = process.env.JWT_SECRET;
-  if (!secret || secret.length < 32) {
-    throw new Error("JWT_SECRET must be set and have at least 32 characters.");
+/** Conta sem e-mail confirmado (entra sem código): só pode cadastrar um e sair, nada do painel. */
+export class EmailRequiredError extends Error {
+  constructor() {
+    super("Email required");
+    this.name = "EmailRequiredError";
   }
-  return new TextEncoder().encode(secret);
 }
 
 /**
@@ -63,14 +65,14 @@ export async function signSession(userId: string, tokenVersion = 0): Promise<str
     .setAudience(AUDIENCE)
     .setIssuedAt()
     .setExpirationTime(`${SESSION_MAX_AGE}s`)
-    .sign(getSecret());
+    .sign(jwtSecretKey());
 }
 
 /** Valida assinatura, algoritmo, emissor, audiência e expiração. Não consulta o banco. */
 export async function verifyToken(token: string | undefined): Promise<TokenClaims | null> {
   if (!token) return null;
   try {
-    const { payload } = await jwtVerify(token, getSecret(), {
+    const { payload } = await jwtVerify(token, jwtSecretKey(), {
       algorithms: ["HS256"],
       issuer: ISSUER,
       audience: AUDIENCE,
@@ -96,12 +98,27 @@ export const verifySession = cache(async (): Promise<SessionUser | null> => {
 
   const user = await prisma.user.findUnique({
     where: { id: claims.userId },
-    select: { id: true, username: true, email: true, tokenVersion: true, role: true, bannedAt: true, banExpiresAt: true },
+    select: {
+      id: true,
+      username: true,
+      email: true,
+      passwordHash: true,
+      tokenVersion: true,
+      role: true,
+      bannedAt: true,
+      banExpiresAt: true,
+    },
   });
   if (!user || user.tokenVersion !== claims.tokenVersion) return null;
   // Banido (temporário ainda no prazo, ou permanente): a sessão deixa de valer.
   if (isBanActive(user)) return null;
-  return { userId: user.id, username: user.username, role: user.role, email: user.email };
+  return {
+    userId: user.id,
+    username: user.username,
+    role: user.role,
+    email: user.email,
+    hasPassword: user.passwordHash !== null,
+  };
 });
 
 /** Interrompe a execução (lança) quando não há sessão válida. Use em toda Server Action/rota protegida. */
@@ -111,9 +128,10 @@ export async function requireAuth(): Promise<SessionUser> {
   return session;
 }
 
-/** Exige um privilégio mínimo (ex.: "PREMIUM" para personalizações extras, "ULTRA" para o Admin). */
+/** Exige um privilégio mínimo (hoje só "ULTRA", na aba Admin) e e-mail confirmado na conta. */
 export async function requireRole(required: Role): Promise<SessionUser> {
   const session = await requireAuth();
+  if (!session.email) throw new EmailRequiredError();
   if (!hasPrivilege(session.role, required)) throw new ForbiddenError();
   return session;
 }

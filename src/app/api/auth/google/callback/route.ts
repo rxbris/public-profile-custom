@@ -1,4 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
 import { SESSION_COOKIE, secureCookies, sessionCookieOptions, signSession } from "@/lib/auth";
@@ -8,10 +7,11 @@ import {
   GOOGLE_SIGNUP_TTL_S,
   GOOGLE_STATE_COOKIE,
   googleConfigured,
+  readOAuthState,
   signGoogleSignup,
-  type OAuthState,
 } from "@/lib/google-oauth";
 import { isBanActive } from "@/lib/roles";
+import { safeEqual } from "@/lib/secret";
 
 /**
  * Volta do Google. Três destinos:
@@ -23,24 +23,6 @@ import { isBanActive } from "@/lib/roles";
  * enviado no redirecionamento seguinte. Por isso a resposta é uma página mínima que navega sozinha
  * (a nova navegação parte do nosso site e leva o cookie).
  */
-
-function sameText(a: string, b: string): boolean {
-  const x = Buffer.from(a);
-  const y = Buffer.from(b);
-  return x.length === y.length && timingSafeEqual(x, y);
-}
-
-function readState(raw: string | undefined): OAuthState | null {
-  if (!raw) return null;
-  try {
-    const s = JSON.parse(raw) as Partial<OAuthState>;
-    return typeof s.state === "string" && typeof s.verifier === "string" && typeof s.nonce === "string"
-      ? (s as OAuthState)
-      : null;
-  } catch {
-    return null;
-  }
-}
 
 /** Página que navega para `path` (caminho interno fixo) partindo do próprio site. */
 function sameSiteRedirect(path: "/customize" | "/login/google" | `/login?erro=${string}`): NextResponse {
@@ -55,7 +37,7 @@ type ErrorCode = "google_indisponivel" | "google_cancelado" | "google_expirado" 
 
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
-  const saved = readState(request.cookies.get(GOOGLE_STATE_COOKIE)?.value);
+  const saved = await readOAuthState(request.cookies.get(GOOGLE_STATE_COOKIE)?.value);
 
   const finish = (res: NextResponse) => {
     // O state é de uso único: some em qualquer desfecho.
@@ -69,7 +51,7 @@ export async function GET(request: NextRequest) {
 
   const code = params.get("code");
   const state = params.get("state");
-  if (!saved || !code || !state || !sameText(state, saved.state)) return fail("google_expirado");
+  if (!saved || !code || !state || !safeEqual(state, saved.state)) return fail("google_expirado");
 
   try {
     const identity = await exchangeGoogleCode(request.nextUrl.origin, code, saved);
@@ -81,9 +63,16 @@ export async function GET(request: NextRequest) {
       const byEmail = await prisma.user.findUnique({ where: { email: identity.email }, select });
       if (byEmail && byEmail.googleId) return fail("google_conflito"); // e-mail de conta ligada a OUTRO Google
       if (byEmail) {
+        // Conta banida não ganha vínculo novo (nem entra).
+        if (isBanActive(byEmail)) return fail("banido");
         // E-mail confirmado dos dois lados (código no nosso site e verificação do Google): vincula.
-        await prisma.user.updateMany({ where: { id: byEmail.id, googleId: null }, data: { googleId: identity.sub } });
-        user = byEmail;
+        // Condicionado a googleId null: se outra requisição vinculou outro Google no meio do caminho, não entra.
+        const linked = await prisma.user.updateMany({
+          where: { id: byEmail.id, googleId: null, email: identity.email },
+          data: { googleId: identity.sub },
+        });
+        if (linked.count !== 1) return fail("google_conflito");
+        user = { ...byEmail, googleId: identity.sub };
       }
     }
 

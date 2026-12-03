@@ -1,6 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/db";
 import { DISCORD_ID_RE } from "@/lib/utils";
+import { consumeRateLimit } from "@/lib/rate-limit";
 
 /** Abaixo disso o registro é considerado fresco e a Lanyard nem é consultada de novo. */
 const FRESH_MS = 30_000;
@@ -33,6 +34,10 @@ export async function syncDiscordLastOnline(profile: {
   const { discordUserId, discordLastOnlineAt } = profile;
   if (!discordUserId || !DISCORD_ID_RE.test(discordUserId)) return discordLastOnlineAt;
   if (discordLastOnlineAt && Date.now() - discordLastOnlineAt.getTime() < FRESH_MS) return discordLastOnlineAt;
+  // Dono offline não atualiza discordLastOnlineAt: sem isto, cada chamada iria à Lanyard. Uma consulta
+  // por perfil a cada FRESH_MS, venha de quantos visitantes/IPs vier.
+  const slot = await consumeRateLimit(`lanyard:${profile.id}`, 1, FRESH_MS);
+  if (!slot.allowed) return discordLastOnlineAt;
 
   const status = await fetchDiscordStatus(discordUserId);
   if (!status || status === "offline") return discordLastOnlineAt;

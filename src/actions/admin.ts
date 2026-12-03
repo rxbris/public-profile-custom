@@ -3,10 +3,10 @@
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { getAuthorizedProfile, requireAuth, UnauthorizedError } from "@/lib/auth";
+import { EmailRequiredError, getAuthorizedProfile, requireAuth, UnauthorizedError } from "@/lib/auth";
 import { runAction } from "@/lib/action-utils";
 import { nextNameChangeAt } from "@/lib/display-name";
-import { deleteByPublicUrl, isOwnMediaUrl } from "@/lib/storage";
+import { deleteByPublicUrl } from "@/lib/storage";
 import { revalidateProfilePages } from "@/lib/revalidate";
 import {
   fieldErrorsOf,
@@ -19,11 +19,9 @@ import {
 } from "@/lib/validators";
 import { MAX_TRACKS, type ActionResult, type AdminTrack, type PublicSocialLink } from "@/types";
 
-const MEDIA_FIELDS = ["avatarUrl", "customCursorUrl", "backgroundUrl"] as const;
-type MediaField = (typeof MEDIA_FIELDS)[number];
-
+// Mídias do perfil: só entram por /api/upload (posse verificada) e saem por removeMedia.
 const PROFILE_MEDIA_KINDS = ["background", "avatar", "cursor"] as const;
-const MEDIA_FIELD_BY_KIND: Record<(typeof PROFILE_MEDIA_KINDS)[number], MediaField> = {
+const MEDIA_FIELD_BY_KIND: Record<(typeof PROFILE_MEDIA_KINDS)[number], "backgroundUrl" | "avatarUrl" | "customCursorUrl"> = {
   background: "backgroundUrl",
   avatar: "avatarUrl",
   cursor: "customCursorUrl",
@@ -57,10 +55,14 @@ async function nextOrderIndex(
   return (last?.orderIndex ?? -1) + 1;
 }
 
-/** Camada 3: toda mutação passa por aqui — sessão válida + perfil do próprio usuário. */
+/**
+ * Camada 3: toda mutação passa por aqui — sessão válida + perfil do próprio usuário + e-mail confirmado
+ * (conta antiga sem e-mail entra sem código: até cadastrar um, só pode fazer isso, nada do painel).
+ */
 async function authorizedProfileId(): Promise<string> {
   const auth = await getAuthorizedProfile();
   if (!auth) throw new UnauthorizedError();
+  if (!auth.session.email) throw new EmailRequiredError();
   return auth.profile.id;
 }
 
@@ -119,36 +121,10 @@ export async function updateProfile(input: unknown): Promise<ActionResult> {
       }
     }
 
-    const touchedMedia = MEDIA_FIELDS.filter((f) => f in data);
-    // Mídias só podem apontar para o nosso storage (ou assets locais): bloqueia URLs de rastreamento.
-    const foreign = touchedMedia.filter((f) => !isOwnMediaUrl(data[f]));
-    if (foreign.length) {
-      return {
-        ok: false,
-        error: "Envie a mídia pelo painel: URLs externas não são aceitas.",
-        fieldErrors: Object.fromEntries(foreign.map((f) => [f, ["Use um arquivo enviado pelo painel."]])),
-      };
-    }
-    const previous = touchedMedia.length
-      ? await prisma.profile.findUnique({
-          where: { id: profileId },
-          select: Object.fromEntries(touchedMedia.map((f) => [f, true])) as Record<MediaField, true>,
-        })
-      : null;
-
     await prisma.profile.update({
       where: { id: profileId },
       data: nameChangedAt ? { ...data, displayNameChangedAt: nameChangedAt } : data,
     });
-
-    // Mídias substituídas/removidas que estavam no nosso storage são apagadas.
-    if (previous) {
-      await Promise.all(
-        touchedMedia
-          .filter((f) => previous[f] && previous[f] !== data[f])
-          .map((f) => deleteByPublicUrl(previous[f])),
-      );
-    }
 
     await revalidateAll();
     return { ok: true, message: "Perfil atualizado." };

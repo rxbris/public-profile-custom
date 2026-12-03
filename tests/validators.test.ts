@@ -28,20 +28,18 @@ test("socialLinkSchema rejects unknown platforms and extra keys", () => {
 });
 
 test("loginSchema enforces lengths and charset", () => {
-  assert.equal(loginSchema.safeParse({ username: "ab", password: "123456" }).success, false);
-  assert.equal(loginSchema.safeParse({ username: "a".repeat(31), password: "123456" }).success, false);
-  assert.equal(loginSchema.safeParse({ username: "admin", password: "12345" }).success, false);
-  assert.equal(loginSchema.safeParse({ username: "adm' OR 1=1--", password: "123456" }).success, false);
-  assert.equal(loginSchema.safeParse({ username: "admin", password: "123456" }).success, true);
+  assert.equal(loginSchema.safeParse({ username: "ab", password: "senhaforte1" }).success, false);
+  assert.equal(loginSchema.safeParse({ username: "a".repeat(31), password: "senhaforte1" }).success, false);
+  assert.equal(loginSchema.safeParse({ username: "admin", password: "curta12" }).success, false);
+  assert.equal(loginSchema.safeParse({ username: "adm' OR 1=1--", password: "senhaforte1" }).success, false);
+  assert.equal(loginSchema.safeParse({ username: "admin", password: "senhaforte1" }).success, true);
 });
 
-test("profileUpdateSchema strips HTML and validates media/enum fields", () => {
+test("profileUpdateSchema strips HTML and rejects media fields", () => {
   const parsed = profileUpdateSchema.parse({
     displayName: "<script>alert(1)</script>rubris",
     bio: "<img src=x onerror=alert(1)>ersticke †",
     location: "",
-    backgroundType: "VIDEO",
-    backgroundUrl: "/default-bg.mp4",
   });
   assert.equal(parsed.displayName, "alert(1)rubris");
   assert.equal(parsed.bio, "ersticke †");
@@ -84,14 +82,14 @@ test("trackUpdateSchema sanitizes text and rejects unknown keys", () => {
 });
 
 test("changePasswordSchema exige confirmação igual, nova diferente da atual e tamanho mínimo", () => {
-  const ok = { currentPassword: "antiga1", newPassword: "nova123", confirmPassword: "nova123" };
+  const ok = { currentPassword: "antiga123", newPassword: "nova12345", confirmPassword: "nova12345" };
   assert.equal(changePasswordSchema.safeParse(ok).success, true);
 
-  const mismatch = changePasswordSchema.safeParse({ ...ok, confirmPassword: "outra12" });
+  const mismatch = changePasswordSchema.safeParse({ ...ok, confirmPassword: "outra1234" });
   assert.equal(mismatch.success, false);
   assert.deepEqual(mismatch.error?.issues.map((i) => i.path.join(".")), ["confirmPassword"]);
 
-  const same = changePasswordSchema.safeParse({ currentPassword: "igual12", newPassword: "igual12", confirmPassword: "igual12" });
+  const same = changePasswordSchema.safeParse({ currentPassword: "igual1234", newPassword: "igual1234", confirmPassword: "igual1234" });
   assert.equal(same.success, false);
   assert.deepEqual(same.error?.issues.map((i) => i.path.join(".")), ["newPassword"]);
 

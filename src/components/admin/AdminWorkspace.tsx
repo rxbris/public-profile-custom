@@ -74,7 +74,6 @@ type Props = {
     iconName: string;
     isActive: boolean;
   }[];
-  activeTab: SectionId;
 };
 
 /**
@@ -97,7 +96,7 @@ export function AdminWorkspace({
   tracks,
   identity,
   socialLinks,
-}: Omit<Props, "activeTab">) {
+}: Props) {
   const [active] = useAdminTab();
   const [lastActive, setLastActive] = useState<SectionId>(active);
   const [visited, setVisited] = useState<Partial<Record<SectionId, true>>>(() => ({ [active]: true }));

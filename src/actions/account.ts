@@ -5,7 +5,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { hashPassword, requireAuth, setSessionCookie, signSession, verifyPassword } from "@/lib/auth";
 import { runAction } from "@/lib/action-utils";
-import { createChallenge, resendChallenge, verifyChallenge } from "@/lib/auth-challenge";
+import { createChallenge, invalidateOpenChallenges, resendChallenge, verifyChallenge } from "@/lib/auth-challenge";
 import { maskEmail, sendSecurityNotice } from "@/lib/email";
 import { consumeRateLimit, hashKey } from "@/lib/rate-limit";
 import { forgetTrustedDevices } from "@/lib/trusted-device";
@@ -15,6 +15,7 @@ import {
   confirmEmailChangeSchema,
   fieldErrorsOf,
   idSchema,
+  passwordMatchesIdentity,
   setPasswordSchema,
   verifyCodeSchema,
 } from "@/lib/validators";
@@ -73,14 +74,19 @@ export async function requestPasswordChange(input: unknown): Promise<ActionResul
       }
       newPassword = parsed.data.newPassword;
     }
+    if (passwordMatchesIdentity(newPassword, user.username, user.email)) {
+      const msg = "A senha não pode ser igual ao usuário ou ao e-mail.";
+      return { ok: false, error: msg, fieldErrors: { newPassword: [msg] } };
+    }
 
     // O hash novo fica no desafio até o código chegar; o antigo trava a troca contra corridas.
+    const { passwordHash: oldHash } = user;
     const ch = await createChallenge({
       purpose: "PASSWORD_CHANGE",
       userId: user.id,
       email: user.email,
       username: user.username,
-      payload: { newHash: await hashPassword(newPassword), oldHash: user.passwordHash },
+      payload: async () => ({ newHash: await hashPassword(newPassword), oldHash }),
     });
     if (!ch.ok) return ch;
     return { ok: true, data: { challengeId: ch.id, maskedEmail: maskEmail(user.email) } };
@@ -113,6 +119,8 @@ export async function confirmPasswordChange(input: unknown): Promise<ActionResul
     if (updated.length === 0) return { ok: false, error: "A senha foi alterada em outra sessão. Faça login novamente." };
 
     await forgetTrustedDevices(session.userId);
+    // Códigos pedidos antes da troca (ex.: troca de e-mail) não valem mais.
+    await invalidateOpenChallenges(session.userId);
     await setSessionCookie(await signSession(session.userId, updated[0].tokenVersion));
     await sendSecurityNotice(updated[0].email, "password_changed", updated[0].username);
     revalidatePath("/customize");
@@ -200,14 +208,19 @@ export async function confirmEmailChange(input: unknown): Promise<ActionResult> 
     const expected = isChange ? v.challenge.email : null;
 
     try {
+      // Troca de e-mail = troca de identidade da conta: derruba as outras sessões (tokenVersion++) e
+      // desvincula o Google antigo (o dono daquele Google não entra mais por ele). Cadastrar o primeiro
+      // e-mail (EMAIL_ADD) não mexe em nada disso.
       const updated = await prisma.user.updateManyAndReturn({
         where: { id: session.userId, email: expected },
-        data: { email: newEmail },
-        select: { username: true },
+        data: isChange ? { email: newEmail, googleId: null, tokenVersion: { increment: 1 } } : { email: newEmail },
+        select: { username: true, tokenVersion: true },
       });
       if (updated.length === 0) return { ok: false, error: "O e-mail da conta mudou no meio do caminho. Recomece." };
+      await invalidateOpenChallenges(session.userId);
       if (isChange) {
         await forgetTrustedDevices(session.userId);
+        await setSessionCookie(await signSession(session.userId, updated[0].tokenVersion));
         await sendSecurityNotice(expected, "email_changed", updated[0].username);
       }
     } catch (err) {
@@ -218,11 +231,31 @@ export async function confirmEmailChange(input: unknown): Promise<ActionResult> 
     }
 
     revalidatePath("/customize");
-    return { ok: true, message: isChange ? "E-mail alterado." : "E-mail confirmado e vinculado à conta." };
+    return {
+      ok: true,
+      message: isChange
+        ? "E-mail alterado. As outras sessões e o login pelo Google antigo foram desconectados."
+        : "E-mail confirmado e vinculado à conta.",
+    };
   });
 }
 
 /** Reenvio dos códigos dos fluxos do painel (sempre da própria conta). */
+/** "Esquecer dispositivos confiáveis": o próximo login com senha em qualquer navegador volta a pedir código. */
+export async function forgetMyTrustedDevices(): Promise<ActionResult> {
+  return runAction("account action", async () => {
+    const session = await requireAuth();
+    const count = await forgetTrustedDevices(session.userId);
+    return {
+      ok: true,
+      message:
+        count === 0
+          ? "Nenhum dispositivo confiável."
+          : `${count} dispositivo${count === 1 ? "" : "s"} esquecido${count === 1 ? "" : "s"}.`,
+    };
+  });
+}
+
 export async function resendAccountCode(challengeId: unknown): Promise<ActionResult> {
   return runAction("account action", async () => {
     const session = await requireAuth();

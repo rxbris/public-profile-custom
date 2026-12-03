@@ -13,26 +13,46 @@ import { headers } from "next/headers";
 
 export type RateLimitResult = { allowed: boolean; retryAfter: number };
 
-type Entry = { count: number; resetAt: number };
+type Entry = { count: number; resetAt: number; limit: number };
 const memory = new Map<string, Entry>();
 const MEMORY_MAX_KEYS = 10_000;
 
+/**
+ * Mantém o Map no tamanho máximo sem abrir brecha: primeiro saem as chaves expiradas, depois as que
+ * ainda NÃO estão bloqueadas (mais antigas primeiro). Um bloqueio ativo (ex.: login:user:<vítima>) só
+ * sai em último caso — inundar o limitador com chaves aleatórias não "zera" a punição de ninguém.
+ */
+function evictMemory(now: number): void {
+  for (const [k, e] of memory) if (e.resetAt <= now) memory.delete(k);
+  if (memory.size < MEMORY_MAX_KEYS) return;
+  for (const [k, e] of memory) {
+    if (memory.size < MEMORY_MAX_KEYS) return;
+    if (e.count <= e.limit) memory.delete(k);
+  }
+  for (const k of memory.keys()) {
+    if (memory.size < MEMORY_MAX_KEYS) return;
+    memory.delete(k);
+  }
+}
+
 function consumeMemory(key: string, limit: number, windowMs: number): RateLimitResult {
   const now = Date.now();
-  if (memory.size > MEMORY_MAX_KEYS) {
-    for (const [k, e] of memory) if (e.resetAt <= now) memory.delete(k);
-    // Ainda cheio (ataque com muitas chaves): descarta as mais antigas em vez de crescer sem limite.
-    if (memory.size > MEMORY_MAX_KEYS) {
-      for (const k of [...memory.keys()].slice(0, memory.size - MEMORY_MAX_KEYS)) memory.delete(k);
-    }
-  }
+  if (memory.size >= MEMORY_MAX_KEYS && !memory.has(key)) evictMemory(now);
   const entry = memory.get(key);
   if (!entry || entry.resetAt <= now) {
-    memory.set(key, { count: 1, resetAt: now + windowMs });
+    memory.set(key, { count: 1, resetAt: now + windowMs, limit });
     return { allowed: true, retryAfter: 0 };
   }
   entry.count += 1;
   return { allowed: entry.count <= limit, retryAfter: Math.ceil((entry.resetAt - now) / 1000) };
+}
+
+/** Avisos de configuração (uma vez por processo): em produção os dois faltando enfraquecem os limites. */
+const warned = new Set<string>();
+function warnOnce(id: string, message: string): void {
+  if (process.env.NODE_ENV !== "production" || warned.has(id)) return;
+  warned.add(id);
+  console.warn(`[rate-limit] ${message}`);
 }
 
 function redisConfig(): { url: string; token: string } | null {
@@ -76,6 +96,11 @@ export async function consumeRateLimit(key: string, limit: number, windowMs: num
     } catch (err) {
       console.error("[rate-limit] Redis indisponível, usando memória:", err);
     }
+  } else {
+    warnOnce(
+      "redis",
+      "UPSTASH_REDIS_REST_URL/TOKEN ausentes: limites em memória, por instância (não compartilhados entre funções serverless).",
+    );
   }
   return consumeMemory(namespaced, limit, windowMs);
 }
@@ -110,5 +135,9 @@ export async function trustedClientIp(): Promise<string | null> {
     if (chain?.length) return chain[chain.length - 1];
     return first(h.get("x-real-ip"));
   }
+  warnOnce(
+    "ip",
+    "Nenhum IP confiável (defina TRUST_PROXY=1 atrás de proxy próprio ou TRUST_CLOUDFLARE=1): limites por IP desativados.",
+  );
   return null;
 }

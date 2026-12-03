@@ -1,6 +1,6 @@
-import { timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
+import { safeEqual } from "@/lib/secret";
 import { syncDiscordLastOnline } from "@/lib/discord-presence";
 import { notBannedWhere } from "@/lib/roles";
 
@@ -11,9 +11,7 @@ import { notBannedWhere } from "@/lib/roles";
  */
 export async function GET(request: NextRequest) {
   const secret = process.env.CRON_SECRET;
-  const given = Buffer.from(request.headers.get("authorization") ?? "");
-  const expected = Buffer.from(`Bearer ${secret ?? ""}`);
-  if (!secret || given.length !== expected.length || !timingSafeEqual(given, expected)) {
+  if (!secret || !safeEqual(request.headers.get("authorization") ?? "", `Bearer ${secret}`)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 

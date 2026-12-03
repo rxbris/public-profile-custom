@@ -16,23 +16,15 @@ export type MediaMime =
 
 export type MediaCategory = "video" | "image" | "audio";
 
-/** Mídias padrão servidas de /public. */
+/** Avatar padrão servido de /public (perfil sem avatar enviado). */
 export const DEFAULT_AVATAR = "/default-avatar.webp";
-export const DEFAULT_BACKGROUND = "/default-bg.mp4";
-
-/**
- * Únicos caminhos locais (fora de /uploads/) aceitos como mídia de perfil. Allowlist explícita:
- * aceitar "qualquer caminho" permitiria apontar para rotas do app (ex.: avatarUrl "/logout"),
- * que o navegador de cada visitante buscaria com os cookies dele.
- */
-export const LOCAL_MEDIA_ASSETS: ReadonlySet<string> = new Set([DEFAULT_AVATAR, DEFAULT_BACKGROUND]);
 
 export const MB = 1024 * 1024;
 const VIDEO: MediaMime[] = ["video/mp4", "video/webm"];
 const IMAGE: MediaMime[] = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const AUDIO: MediaMime[] = ["audio/mpeg", "audio/ogg"];
 
-export const MAX_BYTES: Record<MediaCategory, number> = {
+const MAX_BYTES: Record<MediaCategory, number> = {
   video: 30 * MB,
   image: 20 * MB, // inclui GIF
   audio: 10 * MB,
@@ -51,12 +43,8 @@ export const ALLOWED_BY_KIND: Record<UploadKind, MediaMime[]> = {
   cursor: ["image/png", "image/gif", "image/webp"],
 };
 
-export function categoryOf(mime: MediaMime): MediaCategory {
-  return mime.startsWith("video/") ? "video" : mime.startsWith("image/") ? "image" : "audio";
-}
-
 /** Categoria pelo MIME informado pelo navegador (pode vir vazio ou com aliases). */
-export function categoryOfFileType(type: string): MediaCategory {
+function categoryOfFileType(type: string): MediaCategory {
   return type.startsWith("video/") ? "video" : type.startsWith("audio/") ? "audio" : "image";
 }
 

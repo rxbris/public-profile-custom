@@ -5,9 +5,11 @@ import { BRAND_NAME, CREATOR_GITHUB, SUPPORT_EMAIL } from "@/lib/brand";
 import { GitHubIcon, SocialIcon } from "@/components/icons/SocialIcons";
 import { NAV_LINKS } from "./nav-links";
 
-// PROPOSTA: os contatos abaixo são exemplos. Troque pelos reais (ou remova) antes de publicar.
 const CONTACT_EMAIL = SUPPORT_EMAIL;
-const DISCORD_INVITE = "#"; // exemplo: convite do servidor do Discord
+// Convite do servidor do Discord (NEXT_PUBLIC_DISCORD_INVITE, https://). Sem ele, os itens do Discord somem.
+const DISCORD_INVITE = process.env.NEXT_PUBLIC_DISCORD_INVITE?.startsWith("https://")
+  ? process.env.NEXT_PUBLIC_DISCORD_INVITE
+  : null;
 const GITHUB_USER = CREATOR_GITHUB;
 
 const CONTACTS = [
@@ -17,12 +19,16 @@ const CONTACTS = [
     text: CONTACT_EMAIL,
     href: `mailto:${CONTACT_EMAIL}`,
   },
-  {
-    icon: <SocialIcon name="discord" className="text-xl" />,
-    title: "Discord",
-    text: "Entre no servidor da comunidade",
-    href: DISCORD_INVITE,
-  },
+  ...(DISCORD_INVITE
+    ? [
+        {
+          icon: <SocialIcon name="discord" className="text-xl" />,
+          title: "Discord",
+          text: "Entre no servidor da comunidade",
+          href: DISCORD_INVITE,
+        },
+      ]
+    : []),
   {
     icon: <Bug className="size-5" aria-hidden />,
     title: "Achou um problema?",
@@ -144,13 +150,17 @@ export function Footer() {
               >
                 <GitHubIcon className="size-[18px]" />
               </a>
-              <a
-                href={DISCORD_INVITE}
-                aria-label="Servidor no Discord"
-                className="flex size-10 items-center justify-center rounded-full border border-white/10 bg-white/[0.06] text-lg text-white transition hover:bg-white/10"
-              >
-                <SocialIcon name="discord" />
-              </a>
+              {DISCORD_INVITE && (
+                <a
+                  href={DISCORD_INVITE}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Servidor no Discord"
+                  className="flex size-10 items-center justify-center rounded-full border border-white/10 bg-white/[0.06] text-lg text-white transition hover:bg-white/10"
+                >
+                  <SocialIcon name="discord" />
+                </a>
+              )}
             </div>
           </div>
         </div>

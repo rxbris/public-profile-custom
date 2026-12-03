@@ -2,8 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { BRAND_NAME } from "@/lib/brand";
-
-const noopSubscribe = () => () => undefined;
+import { noopSubscribe } from "@/hooks/noopSubscribe";
 
 /**
  * Domínio em que o site está rodando (ex.: "mypfp.me" ou "localhost:3000"), para mostrar o link real

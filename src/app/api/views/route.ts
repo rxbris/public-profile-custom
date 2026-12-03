@@ -11,6 +11,7 @@ import { consumeRateLimit, hashKey, trustedClientIp } from "@/lib/rate-limit";
 const viewedCookie = (profileId: string) => `bl_viewed_${profileId}`;
 const bodySchema = z.object({ username: usernameSchema });
 const DAY_MS = 24 * 60 * 60 * 1000;
+const NO_IP_VIEWS_PER_HOUR = 120;
 const BOT_UA = /bot|crawl|spider|slurp|preview|facebookexternalhit|embed|curl|wget|python|headless|lighthouse/i;
 
 /**
@@ -24,6 +25,8 @@ export async function POST(request: NextRequest) {
 
   const profile = await prisma.profile.findFirst({
     where: { user: { username: { equals: body.data.username, mode: "insensitive" }, ...notBannedWhere() } },
+    // Duplicatas antigas de caixa ("Admin"/"admin"): sempre o mesmo perfil que a página pública mostra.
+    orderBy: { user: { createdAt: "asc" } },
     select: { id: true, viewsCount: true },
   });
   if (!profile) return NextResponse.json({ views: 0 }, { status: 404 });
@@ -41,6 +44,10 @@ export async function POST(request: NextRequest) {
   if (ip) {
     const perIp = await consumeRateLimit(`views:${profile.id}:${hashKey(ip)}`, 1, DAY_MS);
     if (!perIp.allowed) return readOnly();
+  } else {
+    // Sem IP confiável, Origin/User-Agent/cookie são forjáveis por script: teto por perfil (fail-closed).
+    const perProfile = await consumeRateLimit(`views:${profile.id}:noip`, NO_IP_VIEWS_PER_HOUR, 60 * 60_000);
+    if (!perProfile.allowed) return readOnly();
   }
 
   const updated = await prisma.profile.update({

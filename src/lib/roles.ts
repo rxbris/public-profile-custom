@@ -6,8 +6,7 @@
  * para esconder/travar o controle. A checagem que vale é sempre a do servidor.
  */
 
-export const ROLES = ["MEMBER", "PREMIUM", "ULTRA"] as const;
-export type Role = (typeof ROLES)[number];
+export type Role = "MEMBER" | "PREMIUM" | "ULTRA";
 
 /** Privilégios que o painel Admin pode atribuir. ULTRA nunca está aqui. */
 export const ASSIGNABLE_ROLES = ["MEMBER", "PREMIUM"] as const satisfies readonly Role[];

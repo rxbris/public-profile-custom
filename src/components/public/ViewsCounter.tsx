@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { noopSubscribe } from "@/hooks/noopSubscribe";
 import { Eye } from "lucide-react";
 import { formatCount } from "@/lib/utils";
 
@@ -8,7 +9,6 @@ import { formatCount } from "@/lib/utils";
 const RECOUNT_MS = 15 * 60_000;
 
 const viewedKey = (username: string) => `mypfp:viewed:${username.toLowerCase()}`;
-const noSubscribe = () => () => {};
 
 /** Último total que esta aba já mostrou (0 sem storage ou no servidor). */
 function readSeen(countKey: string): number {
@@ -28,7 +28,7 @@ export function ViewsCounter({ username, initialViews }: { username: string; ini
   const countKey = `${key}:count`;
   const [fetched, setFetched] = useState<number | null>(null);
   // A página vem do cache (até 2 min): o número nunca volta para menos do que esta aba já viu.
-  const seen = useSyncExternalStore(noSubscribe, () => readSeen(countKey), () => 0);
+  const seen = useSyncExternalStore(noopSubscribe, () => readSeen(countKey), () => 0);
   const views = Math.max(fetched ?? initialViews, seen);
 
   useEffect(() => {

@@ -34,6 +34,7 @@ export async function POST(request: NextRequest) {
       user: { username: { equals: body.data.username, mode: "insensitive" }, ...notBannedWhere() },
       showDiscordStatus: true,
     },
+    orderBy: { user: { createdAt: "asc" } },
     select: { id: true, discordUserId: true, discordLastOnlineAt: true },
   });
   if (!profile) return NextResponse.json({ lastOnlineAt: null }, { status: 404, headers: noStore });

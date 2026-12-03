@@ -1,4 +1,5 @@
 import "server-only";
+import { createHmac } from "node:crypto";
 import { mkdir, open, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
@@ -8,14 +9,15 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { LOCAL_MEDIA_ASSETS, type MediaMime } from "@/lib/media-rules";
+import type { MediaMime } from "@/lib/media-rules";
+import { jwtSecret, safeEqual } from "@/lib/secret";
 import type { UploadKind } from "@/types";
 
 // ---------------------------------------------------------------------------
 // Regras de mídia: MIME aceitos, limites e assinaturas (magic bytes)
 // ---------------------------------------------------------------------------
 
-export { ALLOWED_BY_KIND, MAX_BYTES, categoryOf, maxBytesFor, type MediaMime } from "@/lib/media-rules";
+export { ALLOWED_BY_KIND, maxBytesFor } from "@/lib/media-rules";
 
 const EXTENSION: Record<MediaMime, string> = {
   "video/mp4": "mp4",
@@ -36,7 +38,7 @@ export function normalizeMime(mime: string): MediaMime | null {
   return (Object.keys(EXTENSION) as MediaMime[]).includes(m as MediaMime) ? (m as MediaMime) : null;
 }
 
-export const SNIFF_BYTES = 32;
+const SNIFF_BYTES = 32;
 
 // "Brands" ISO BMFF aceitas após "ftyp" (MP4/M4V/variantes 3GP comuns em celulares).
 const MP4_BRANDS = new Set([
@@ -99,6 +101,42 @@ const KEY_PATTERN =
 
 export function isValidObjectKey(key: string, kind?: UploadKind): boolean {
   return KEY_PATTERN.test(key) && (!kind || key.startsWith(`${kind}/`));
+}
+
+// ---------------------------------------------------------------------------
+// Posse do upload: o "sign" devolve um token HMAC que amarra a chave ao perfil e ao tipo de mídia.
+// O "commit" (e o PUT local) só aceitam a chave com esse token: ninguém grava no próprio perfil,
+// nem apaga, um arquivo enviado por outra conta (as chaves ficam expostas nas páginas públicas).
+// ---------------------------------------------------------------------------
+
+const UPLOAD_TOKEN_TTL_MS = 60 * 60_000; // cobre uploads lentos de vídeo (a URL pré-assinada expira antes)
+
+function uploadMac(profileId: string, kind: UploadKind, key: string, exp: number): string {
+  return createHmac("sha256", jwtSecret()).update(`upload:${profileId}:${kind}:${key}:${exp}`).digest("base64url");
+}
+
+export function signUploadToken(profileId: string, kind: UploadKind, key: string, now = Date.now()): string {
+  const exp = now + UPLOAD_TOKEN_TTL_MS;
+  return `${exp}.${uploadMac(profileId, kind, key, exp)}`;
+}
+
+export function verifyUploadToken(
+  token: string | null | undefined,
+  profileId: string,
+  kind: UploadKind,
+  key: string,
+  now = Date.now(),
+): boolean {
+  if (!token) return false;
+  const [expText, mac, ...rest] = token.split(".");
+  const exp = Number(expText);
+  if (rest.length || !mac || !Number.isSafeInteger(exp) || exp < now) return false;
+  return safeEqual(mac, uploadMac(profileId, kind, key, exp));
+}
+
+/** Tipo de mídia implícito no prefixo da chave (ex.: "avatar/<uuid>.png" -> "avatar"). */
+export function kindFromKey(key: string): UploadKind | null {
+  return isValidObjectKey(key) ? (key.split("/")[0] as UploadKind) : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -174,21 +212,18 @@ export function keyFromPublicUrl(url: string | null | undefined): string | null 
   return key && isValidObjectKey(key) ? key : null;
 }
 
-/**
- * Mídia do perfil aceita pelo servidor: um asset padrão da allowlist (LOCAL_MEDIA_ASSETS) ou um arquivo
- * do NOSSO storage. Qualquer outro caminho local (ex.: "/logout") é recusado. URLs https:// de terceiros são recusadas: serviriam para
- * rastrear IP/User-Agent de quem visita a página pública.
- */
-export function isOwnMediaUrl(url: string | null | undefined): boolean {
-  if (!url) return true;
-  if (LOCAL_MEDIA_ASSETS.has(url)) return true;
-  return keyFromPublicUrl(url) !== null;
-}
-
 export type UploadTarget = { method: "PUT"; url: string; headers: Record<string, string> };
 
-/** Cria destino de upload direto (URL pré-assinada do R2 com tipo e tamanho fixados, válida por 5 min). */
-export async function createUploadTarget(key: string, mime: MediaMime, size: number): Promise<UploadTarget> {
+/**
+ * Cria destino de upload direto (URL pré-assinada do R2 com tipo e tamanho fixados, válida por 5 min).
+ * No driver local, o `token` do sign vai junto na URL: o PUT só grava a chave emitida para o perfil.
+ */
+export async function createUploadTarget(
+  key: string,
+  mime: MediaMime,
+  size: number,
+  token = "",
+): Promise<UploadTarget> {
   const cfg = r2Config();
   if (cfg) {
     const url = await getSignedUrl(
@@ -205,7 +240,8 @@ export async function createUploadTarget(key: string, mime: MediaMime, size: num
     return { method: "PUT", url, headers: { "Content-Type": mime } };
   }
   if (storageMode() === "local") {
-    return { method: "PUT", url: `/api/upload?key=${encodeURIComponent(key)}`, headers: { "Content-Type": mime } };
+    const query = new URLSearchParams({ key, token });
+    return { method: "PUT", url: `/api/upload?${query}`, headers: { "Content-Type": mime } };
   }
   throw new Error("Storage is not configured");
 }

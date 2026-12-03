@@ -13,22 +13,26 @@ import {
   deleteByPublicUrl,
   deleteObject,
   isValidObjectKey,
+  kindFromKey,
   mimeFromKey,
   normalizeMime,
   publicUrlFor,
   readObjectHead,
+  signUploadToken,
   sniffMime,
   storageMode,
+  verifyUploadToken,
   writeLocalObject,
 } from "@/lib/storage";
 import type { UploadKind } from "@/types";
 
 /**
  * Upload em duas fases (o arquivo não trafega pela função serverless — limite de 4,5 MB na Vercel):
- *  1. POST {action:"sign"}   -> valida sessão, tipo e tamanho; devolve URL pré-assinada com chave UUID.
+ *  1. POST {action:"sign"}   -> valida sessão, tipo e tamanho; devolve URL pré-assinada com chave UUID
+ *                               e um token HMAC que amarra a chave a ESTE perfil e a ESTE tipo de mídia.
  *  2. PUT direto no R2       -> navegador envia o arquivo.
- *  3. POST {action:"commit"} -> servidor lê os magic bytes do objeto; se inválido, apaga; se válido, grava no perfil.
- * Em desenvolvimento sem R2, o passo 2 usa PUT nesta mesma rota e grava em public/uploads.
+ *  3. POST {action:"commit"} -> confere o token (posse), lê os magic bytes; se inválido, apaga; se válido, grava no perfil.
+ * Em desenvolvimento sem R2, o passo 2 usa PUT nesta mesma rota (com o mesmo token) e grava em public/uploads.
  */
 
 const KINDS = ["background", "audio", "audioCover", "avatar", "cursor"] as const;
@@ -56,6 +60,7 @@ const bodySchema = z.discriminatedUnion("action", [
     action: z.literal("commit"),
     kind: z.enum(KINDS),
     key: z.string().max(200),
+    token: z.string().max(200),
     trackId: z.uuid().optional(),
   }),
 ]);
@@ -68,9 +73,11 @@ function error(message: string, status: number) {
 // que nunca passam pelo "commit" (os órfãos restantes são expirados pela regra de lifecycle do R2).
 const SIGN_LIMIT = { max: 30, windowMs: 10 * 60_000 };
 
+/** Sessão válida + perfil próprio + e-mail confirmado (conta sem e-mail só pode cadastrar um). */
 async function authorizedProfile() {
   const auth = await getAuthorizedProfile();
-  return auth ? { ...auth.profile, username: auth.session.username } : null;
+  if (!auth?.session.email) return null;
+  return { ...auth.profile, username: auth.session.username };
 }
 
 export async function POST(request: NextRequest) {
@@ -102,12 +109,14 @@ export async function POST(request: NextRequest) {
       return error(`Arquivo excede o limite de ${Math.round(maxBytes / 1024 / 1024)} MB.`, 413);
     }
     const key = buildObjectKey(body.kind, mime);
-    const target = await createUploadTarget(key, mime, body.size);
-    return NextResponse.json({ key, ...target }, { headers: { "Cache-Control": "no-store" } });
+    const token = signUploadToken(profile.id, body.kind, key);
+    const target = await createUploadTarget(key, mime, body.size, token);
+    return NextResponse.json({ key, token, ...target }, { headers: { "Cache-Control": "no-store" } });
   }
 
-  // commit
+  // commit — posse primeiro: sem o token emitido para este perfil/tipo, a chave não é tocada (nem apagada).
   if (!isValidObjectKey(body.key, body.kind)) return error("Chave inválida.", 400);
+  if (!verifyUploadToken(body.token, profile.id, body.kind, body.key)) return error("Upload não autorizado.", 403);
 
   const isTrackMedia = body.kind === "audio" || body.kind === "audioCover";
   const track =
@@ -115,6 +124,7 @@ export async function POST(request: NextRequest) {
       ? await prisma.track.findFirst({ where: { id: body.trackId, profileId: profile.id } })
       : null;
   if (isTrackMedia && !track) {
+    // O arquivo é do próprio usuário (token válido): sem faixa para recebê-lo, vira órfão e sai do bucket.
     await deleteObject(body.key);
     return error("Música não encontrada.", 404);
   }
@@ -140,10 +150,13 @@ export async function POST(request: NextRequest) {
 
   if (track && (body.kind === "audio" || body.kind === "audioCover")) {
     const field = TRACK_FIELD_BY_KIND[body.kind];
+    // Commit repetido com a mesma chave apagaria o arquivo que acabou de ser gravado.
+    if (track[field] === url) return error("Este arquivo já foi salvo.", 409);
     await prisma.track.update({ where: { id: track.id }, data: { [field]: url } });
     await deleteByPublicUrl(track[field]);
   } else if (body.kind === "background" || body.kind === "avatar" || body.kind === "cursor") {
     const field = PROFILE_FIELD_BY_KIND[body.kind];
+    if (profile[field] === url) return error("Este arquivo já foi salvo.", 409);
     data[field] = url;
     if (body.kind === "background") {
       data.backgroundType = sniffed === "image/gif" ? "GIF" : sniffed.startsWith("video/") ? "VIDEO" : "IMAGE";
@@ -163,10 +176,15 @@ export async function POST(request: NextRequest) {
 export async function PUT(request: NextRequest) {
   if (storageMode() !== "local") return error("Não encontrado.", 404);
   if (!isSameOrigin(request)) return error("Origem não permitida.", 403);
-  if (!(await authorizedProfile())) return error("Não autorizado.", 401);
+  const profile = await authorizedProfile();
+  if (!profile) return error("Não autorizado.", 401);
 
   const key = request.nextUrl.searchParams.get("key") ?? "";
-  if (!isValidObjectKey(key)) return error("Chave inválida.", 400);
+  const kind = kindFromKey(key);
+  if (!kind) return error("Chave inválida.", 400);
+  if (!verifyUploadToken(request.nextUrl.searchParams.get("token"), profile.id, kind, key)) {
+    return error("Upload não autorizado.", 403);
+  }
 
   // Limite da categoria da própria chave (imagens: 20 MB), não o maior limite (vídeo) para tudo.
   const mime = mimeFromKey(key);

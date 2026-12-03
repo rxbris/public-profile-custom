@@ -16,6 +16,7 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, CircleQuestionMark, Info, Loader2, RotateCcw, Undo2, XCircle } from "lucide-react";
 import { updateProfile } from "@/actions/admin";
+import { noopSubscribe } from "@/hooks/noopSubscribe";
 import {
   CARD_BG_DEFAULT,
   CARD_BLUR_DEFAULT,
@@ -341,7 +342,7 @@ function SaveBar({
   // Portal no <body>: o painel em volta usa backdrop-filter, o que faria o `fixed` se prender a ele
   // (e não à tela). Só existe no navegador; no servidor (e na hidratação) não renderiza nada.
   const mounted = useSyncExternalStore(
-    subscribeNoop,
+    noopSubscribe,
     () => true,
     () => false,
   );
@@ -406,8 +407,6 @@ function SaveBar({
     document.body,
   );
 }
-
-const subscribeNoop = () => () => {};
 
 // ---------------------------------------------------------------------------
 // Peças compartilhadas
@@ -985,7 +984,6 @@ function PresencePreview({ surface }: { surface: PresenceSurface }) {
 // Aviso do modo leve
 // ---------------------------------------------------------------------------
 
-const noSubscribe = () => () => {};
 const readLite = () => document.documentElement.hasAttribute("data-lite");
 
 /**
@@ -993,7 +991,7 @@ const readLite = () => document.documentElement.hasAttribute("data-lite");
  * em todo o site, inclusive na prévia. Explica que a configuração foi salva e que visitantes a veem.
  */
 function LiteBlurNote() {
-  const lite = useSyncExternalStore(noSubscribe, readLite, () => false);
+  const lite = useSyncExternalStore(noopSubscribe, readLite, () => false);
   if (!lite) return null;
   return (
     <p className="-mt-1 flex items-start gap-2 rounded-2xl border border-sky-300/15 bg-sky-300/[0.06] px-3.5 py-2.5 text-xs leading-relaxed text-sky-100/90">

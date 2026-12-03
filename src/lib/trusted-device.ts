@@ -10,8 +10,8 @@ import { secureCookies } from "@/lib/auth";
  * este navegador dispensa o código. Trocar/redefinir a senha ou trocar o e-mail apaga todos.
  */
 
-export const TRUSTED_DEVICE_COOKIE = "trusted_device";
-export const TRUSTED_DEVICE_DAYS = 30;
+const TRUSTED_DEVICE_COOKIE = "trusted_device";
+const TRUSTED_DEVICE_DAYS = 30;
 const TTL_MS = TRUSTED_DEVICE_DAYS * 24 * 60 * 60_000;
 
 const digest = (token: string) => createHash("sha256").update(token).digest("base64url");
@@ -47,7 +47,8 @@ export async function isTrustedDevice(userId: string): Promise<boolean> {
   return !!device && device.userId === userId && device.expiresAt > new Date();
 }
 
-/** Revoga a confiança de todos os navegadores da conta (troca de senha/e-mail). */
-export async function forgetTrustedDevices(userId: string): Promise<void> {
-  await prisma.trustedDevice.deleteMany({ where: { userId } });
+/** Revoga a confiança de todos os navegadores da conta (troca de senha/e-mail ou pelo painel). */
+export async function forgetTrustedDevices(userId: string): Promise<number> {
+  const { count } = await prisma.trustedDevice.deleteMany({ where: { userId } });
+  return count;
 }

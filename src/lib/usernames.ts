@@ -7,7 +7,7 @@
  * Caminhos que um perfil em /<usuário> sombrearia (ou seria sombreado por eles):
  * rotas do app, rotas internas do Next.js e arquivos servidos de /public.
  */
-export const RESERVED_USERNAMES: ReadonlySet<string> = new Set([
+const RESERVED_USERNAMES: ReadonlySet<string> = new Set([
   // Rotas do app
   "customize",
   "login",
