@@ -956,7 +956,7 @@ function AudioManagerDialog({
               {uploadingNew ? `Enviando… ${adding}%` : full ? `Limite de ${MAX_TRACKS} áudios` : "Adicionar áudio"}
             </span>
           </button>
-          <p className="-mt-2 text-center text-[11px] text-neutral-500">MP3/OGG até 10 MB por áudio</p>
+          <p className="-mt-2 text-center text-[11px] text-neutral-500">MP3/OGG/M4A até 10 MB por áudio</p>
 
           {notice && <NoticeLine notice={notice} />}
         </div>

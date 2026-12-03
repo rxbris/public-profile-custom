@@ -132,8 +132,8 @@ export async function POST(request: NextRequest) {
   const object = await readObjectHead(body.key);
   if (!object) return error("Arquivo não encontrado no armazenamento.", 404);
 
-  const sniffed = sniffMime(object.head);
   const declared = mimeFromKey(body.key);
+  const sniffed = sniffMime(object.head, declared);
   const valid =
     sniffed !== null &&
     sniffed === declared &&

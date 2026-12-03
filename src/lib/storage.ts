@@ -28,12 +28,14 @@ const EXTENSION: Record<MediaMime, string> = {
   "image/gif": "gif",
   "audio/mpeg": "mp3",
   "audio/ogg": "ogg",
+  "audio/mp4": "m4a",
 };
 
 /** Normaliza aliases enviados por navegadores (ex.: audio/mp3 -> audio/mpeg). */
 export function normalizeMime(mime: string): MediaMime | null {
   const m = mime.toLowerCase().split(";")[0].trim();
   if (m === "audio/mp3" || m === "audio/mpeg3" || m === "audio/x-mpeg") return "audio/mpeg";
+  if (m === "audio/x-m4a" || m === "audio/m4a") return "audio/mp4";
   if (m === "image/jpg") return "image/jpeg";
   return (Object.keys(EXTENSION) as MediaMime[]).includes(m as MediaMime) ? (m as MediaMime) : null;
 }
@@ -45,6 +47,9 @@ const MP4_BRANDS = new Set([
   "isom", "iso2", "iso3", "iso4", "iso5", "iso6", "mp41", "mp42", "mp71", "avc1", "dash",
   "M4V ", "M4VH", "M4VP", "MSNV", "3gp4", "3gp5", "3gp6", "3g2a", "f4v ", "qt  ",
 ]);
+
+// Brands de áudio MPEG-4 (.m4a/.m4b). M4P (com DRM do iTunes) fica de fora: não toca no navegador.
+const M4A_BRANDS = new Set(["M4A ", "M4B "]);
 
 /**
  * Cabeçalho de frame MPEG de áudio (MP3 sem tag ID3): sync de 11 bits, versão e camada válidas,
@@ -59,8 +64,12 @@ function isMpegAudioFrame(b: Uint8Array): boolean {
   return version !== 1 && layer !== 0 && bitrate !== 0 && bitrate !== 0x0f && sampleRate !== 0x03;
 }
 
-/** Detecta o tipo real do arquivo pelos primeiros bytes. Retorna null se não reconhecido. */
-export function sniffMime(head: Uint8Array): MediaMime | null {
+/**
+ * Detecta o tipo real do arquivo pelos primeiros bytes. Retorna null se não reconhecido.
+ * MP4 e M4A são o mesmo contêiner: um .m4a pode vir com brand genérica (isom/mp42), então o tipo
+ * declarado desempata — com brand genérica e `declared` = audio/mp4, o arquivo é aceito como áudio.
+ */
+export function sniffMime(head: Uint8Array, declared?: MediaMime | null): MediaMime | null {
   const b = head;
   const ascii = (start: number, s: string) =>
     b.length >= start + s.length && s.split("").every((ch, i) => b[start + i] === ch.charCodeAt(0));
@@ -74,7 +83,11 @@ export function sniffMime(head: Uint8Array): MediaMime | null {
   if (b.length >= 12 && ascii(4, "ftyp")) {
     // Tamanho da caixa ftyp (big-endian) precisa ser plausível e a major brand conhecida.
     const boxSize = ((b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3]) >>> 0;
-    return boxSize >= 16 && boxSize <= 512 && MP4_BRANDS.has(text(8, 4)) ? "video/mp4" : null;
+    if (boxSize < 16 || boxSize > 512) return null;
+    const brand = text(8, 4);
+    if (M4A_BRANDS.has(brand)) return "audio/mp4";
+    if (!MP4_BRANDS.has(brand)) return null;
+    return declared === "audio/mp4" ? "audio/mp4" : "video/mp4";
   }
   if (b.length >= 4 && b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return "video/webm";
   if (ascii(0, "OggS")) return "audio/ogg";
@@ -97,7 +110,7 @@ export function mimeFromKey(key: string): MediaMime | null {
 }
 
 const KEY_PATTERN =
-  /^(background|audio|audioCover|avatar|cursor)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(mp4|webm|jpg|png|webp|gif|mp3|ogg)$/;
+  /^(background|audio|audioCover|avatar|cursor)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(mp4|webm|jpg|png|webp|gif|mp3|ogg|m4a)$/;
 
 export function isValidObjectKey(key: string, kind?: UploadKind): boolean {
   return KEY_PATTERN.test(key) && (!kind || key.startsWith(`${kind}/`));

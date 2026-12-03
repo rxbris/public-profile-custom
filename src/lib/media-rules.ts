@@ -12,7 +12,8 @@ export type MediaMime =
   | "image/webp"
   | "image/gif"
   | "audio/mpeg"
-  | "audio/ogg";
+  | "audio/ogg"
+  | "audio/mp4";
 
 export type MediaCategory = "video" | "image" | "audio";
 
@@ -22,7 +23,7 @@ export const DEFAULT_AVATAR = "/default-avatar.webp";
 export const MB = 1024 * 1024;
 const VIDEO: MediaMime[] = ["video/mp4", "video/webm"];
 const IMAGE: MediaMime[] = ["image/jpeg", "image/png", "image/webp", "image/gif"];
-const AUDIO: MediaMime[] = ["audio/mpeg", "audio/ogg"];
+const AUDIO: MediaMime[] = ["audio/mpeg", "audio/ogg", "audio/mp4"];
 
 const MAX_BYTES: Record<MediaCategory, number> = {
   video: 30 * MB,
@@ -60,6 +61,7 @@ const MIME_BY_EXTENSION: Record<string, MediaMime> = {
   mp3: "audio/mpeg",
   ogg: "audio/ogg",
   oga: "audio/ogg",
+  m4a: "audio/mp4",
 };
 
 /**
@@ -73,9 +75,13 @@ export function mimeOfFile(file: { type: string; name: string }): string {
   return MIME_BY_EXTENSION[ext] ?? "";
 }
 
-/** Valor do atributo `accept` do <input type="file"> (inclui o alias audio/mp3 de alguns navegadores). */
+/**
+ * Valor do atributo `accept` do <input type="file">: inclui os aliases audio/mp3 e audio/x-m4a de alguns
+ * navegadores e a extensão .m4a (o Windows às vezes não associa MIME a ela).
+ */
 export function acceptFor(kind: UploadKind): string {
   const list: string[] = [...ALLOWED_BY_KIND[kind]];
   if (list.includes("audio/mpeg")) list.splice(list.indexOf("audio/mpeg") + 1, 0, "audio/mp3");
+  if (list.includes("audio/mp4")) list.push("audio/x-m4a", ".m4a");
   return list.join(",");
 }

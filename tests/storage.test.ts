@@ -41,6 +41,23 @@ test("sniffMime is strict about weak MP4/MP3 signatures", () => {
   assert.equal(sniffMime(bytes("ID3", 0xff, 0)), null);
 });
 
+test("sniffMime recognises M4A audio", () => {
+  // Brand de áudio é sempre áudio, mesmo se a chave dissesse vídeo
+  assert.equal(sniffMime(bytes(0, 0, 0, 0x20, "ftypM4A ")), "audio/mp4");
+  assert.equal(sniffMime(bytes(0, 0, 0, 0x20, "ftypM4A "), "video/mp4"), "audio/mp4");
+  // Brand genérica: o tipo declarado (extensão da chave) desempata
+  assert.equal(sniffMime(bytes(0, 0, 0, 0x20, "ftypmp42"), "audio/mp4"), "audio/mp4");
+  assert.equal(sniffMime(bytes(0, 0, 0, 0x20, "ftypmp42"), "video/mp4"), "video/mp4");
+  // M4P (DRM) e brand desconhecida continuam recusados
+  assert.equal(sniffMime(bytes(0, 0, 0, 0x20, "ftypM4P "), "audio/mp4"), null);
+  assert.equal(sniffMime(bytes(0, 0, 0, 0x20, "ftypevil"), "audio/mp4"), null);
+  const key = buildObjectKey("audio", "audio/mp4");
+  assert.match(key, /^audio\/[0-9a-f-]{36}\.m4a$/);
+  assert.equal(isValidObjectKey(key, "audio"), true);
+  assert.equal(mimeFromKey(key), "audio/mp4");
+  assert.equal(normalizeMime("audio/x-m4a"), "audio/mp4");
+});
+
 test("object keys are random UUIDs and strictly validated", () => {
   const key = buildObjectKey("avatar", "image/png");
   assert.match(key, /^avatar\/[0-9a-f-]{36}\.png$/);
