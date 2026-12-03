@@ -65,3 +65,9 @@ export function formatBanDate(date: Date | string): string {
     timeZone: "America/Sao_Paulo",
   }).format(new Date(date));
 }
+
+/** Mensagem mostrada a quem tenta entrar numa conta com banimento em vigor. */
+export function banMessage(ban: BanFields & { banReason: string | null }): string {
+  const until = ban.banExpiresAt ? `Conta suspensa até ${formatBanDate(ban.banExpiresAt)}.` : "Conta banida permanentemente.";
+  return ban.banReason ? `${until} Motivo: ${ban.banReason}` : until;
+}

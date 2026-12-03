@@ -1,5 +1,5 @@
 /**
- * Regras de nome de usuário compartilhadas pelo app e pelos scripts CLI (seed/create-user).
+ * Regras de nome de usuário compartilhadas pelo app e pelos scripts CLI (seed).
  * Sem `import "server-only"`: os scripts rodam fora do Next.js.
  */
 
@@ -14,6 +14,8 @@ export const RESERVED_USERNAMES: ReadonlySet<string> = new Set([
   "logout",
   "api",
   "admin",
+  "privacidade",
+  "termos",
   // Next.js / metadados
   "_next",
   "favicon.ico",

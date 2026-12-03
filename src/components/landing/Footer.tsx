@@ -1,12 +1,12 @@
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowUp, Bug, Mail } from "lucide-react";
-import { BRAND_NAME, CREATOR_GITHUB } from "@/lib/brand";
+import { BRAND_NAME, CREATOR_GITHUB, SUPPORT_EMAIL } from "@/lib/brand";
 import { GitHubIcon, SocialIcon } from "@/components/icons/SocialIcons";
 import { NAV_LINKS } from "./nav-links";
 
 // PROPOSTA: os contatos abaixo são exemplos. Troque pelos reais (ou remova) antes de publicar.
-const CONTACT_EMAIL = "contato@mypfp.me"; // exemplo
+const CONTACT_EMAIL = SUPPORT_EMAIL;
 const DISCORD_INVITE = "#"; // exemplo: convite do servidor do Discord
 const GITHUB_USER = CREATOR_GITHUB;
 
@@ -109,6 +109,16 @@ export function Footer() {
                   </a>
                 </li>
               ))}
+              <li>
+                <Link href="/privacidade" className="text-neutral-300 transition hover:text-white">
+                  Privacidade
+                </Link>
+              </li>
+              <li>
+                <Link href="/termos" className="text-neutral-300 transition hover:text-white">
+                  Termos de Uso
+                </Link>
+              </li>
               <li>
                 <Link
                   href="/login"

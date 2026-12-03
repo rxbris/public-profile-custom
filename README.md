@@ -45,7 +45,7 @@ Depois disso:
 
 Sem as variáveis `R2_*`, os uploads em desenvolvimento ficam salvos em `public/uploads/`.
 
-Usernames são gravados em minúsculas e o login não diferencia maiúsculas. Nomes que colidem com rotas ou arquivos do site (`login`, `customize`, `api`, `uploads`, `logo.png`…) são recusados pelo seed e pelo `npm run user:create`.
+Usernames são gravados em minúsculas e o login não diferencia maiúsculas. Nomes que colidem com rotas ou arquivos do site (`login`, `customize`, `api`, `uploads`, `logo.png`…) são recusados pelo seed, pelo cadastro e pela aba Admin (contas criadas manualmente só pela conta Ultra, no painel).
 
 ## Privilégios
 

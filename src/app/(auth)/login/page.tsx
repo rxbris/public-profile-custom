@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getAuthorizedProfile } from "@/lib/auth";
 import { BRAND_NAME } from "@/lib/brand";
+import { googleConfigured } from "@/lib/google-oauth";
 import { BackNavbar } from "@/components/landing/BackNavbar";
 import { HeroBackground } from "@/components/landing/HeroBackground";
 import { LoginForm } from "./LoginForm";
@@ -11,7 +12,20 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function LoginPage() {
+/** Erros que voltam do login com Google (?erro=...). Só códigos conhecidos viram texto. */
+const GOOGLE_ERRORS: Record<string, string> = {
+  google_indisponivel: "O login com Google ainda não está disponível.",
+  google_cancelado: "Login com Google cancelado.",
+  google_expirado: "O login com Google expirou. Tente novamente.",
+  google_conflito: "Este e-mail já pertence a uma conta vinculada a outro Google.",
+  google_falhou: "Não foi possível entrar com o Google. Tente novamente.",
+  banido: "Esta conta está suspensa ou banida.",
+};
+
+export default async function LoginPage({ searchParams }: PageProps<"/login">) {
+  const { erro } = await searchParams;
+  const initialError = typeof erro === "string" ? GOOGLE_ERRORS[erro] : undefined;
+
   // Já logado (validado no banco, não só pela assinatura do JWT)? Vai direto para o painel.
   // Cookie órfão (usuário/perfil inexistente, sessão revogada) apenas mostra o formulário: sem loop.
   if (await getAuthorizedProfile()) redirect("/customize");
@@ -27,7 +41,7 @@ export default async function LoginPage() {
         <main className="flex flex-1 items-center justify-center px-4 py-12">
           {/* Mesmo painel do hero da página inicial: escuro, translúcido, com desfoque leve */}
           <section className="w-full max-w-md rounded-[2rem] border border-white/10 bg-neutral-950/75 p-8 shadow-2xl shadow-black/40 backdrop-blur-md sm:p-12">
-            <LoginForm />
+            <LoginForm googleEnabled={googleConfigured()} initialError={initialError} />
           </section>
         </main>
       </div>

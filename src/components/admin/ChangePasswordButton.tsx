@@ -1,14 +1,15 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, useTransition, type FormEvent } from "react";
-import { KeyRound, Loader2, X } from "lucide-react";
-import { changePassword } from "@/actions/account";
+import { KeyRound, Loader2, MailCheck, X } from "lucide-react";
+import { confirmPasswordChange, requestPasswordChange, resendAccountCode } from "@/actions/account";
+import { CodeInput, ResendButton } from "@/components/auth/CodeField";
 import { NoticeLine } from "@/components/admin/AdminControls";
 import { inputBase, inputErr, inputOk, primaryButton, secondaryButton, type Notice } from "@/components/admin/ui";
 import { cn } from "@/lib/utils";
 
-/** Item "Trocar senha" no rodapé da sidebar. O diálogo fica fora do menu (ver ChangePasswordDialog). */
-export function ChangePasswordButton({ onClick }: { onClick: () => void }) {
+/** Item "Trocar senha" (ou "Definir senha", conta criada pelo Google) no rodapé da sidebar. */
+export function ChangePasswordButton({ onClick, hasPassword }: { onClick: () => void; hasPassword: boolean }) {
   return (
     <button
       type="button"
@@ -17,22 +18,35 @@ export function ChangePasswordButton({ onClick }: { onClick: () => void }) {
       className="group flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-[15px] text-neutral-400 transition hover:bg-white/5 hover:text-white"
     >
       <KeyRound className="size-5 text-neutral-500 transition group-hover:text-neutral-300" aria-hidden />
-      <span className="flex-1 text-left">Trocar senha</span>
+      <span className="flex-1 text-left">{hasPassword ? "Trocar senha" : "Definir senha"}</span>
     </button>
   );
 }
 
+type Step = { challengeId: string; maskedEmail: string };
+
 /**
- * Diálogo para a própria conta trocar a senha. Renderizado uma única vez, fora do menu mobile
+ * Diálogo para a própria conta trocar a senha em duas etapas: (1) senha atual + nova + confirmação;
+ * (2) código enviado ao e-mail da conta. Renderizado uma única vez, fora do menu mobile
  * (que fica `inert` quando fechado e deixaria o diálogo inerte junto).
  */
-export function ChangePasswordDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function ChangePasswordDialog({
+  open,
+  onClose,
+  hasPassword,
+}: {
+  open: boolean;
+  onClose: () => void;
+  hasPassword: boolean;
+}) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const [pending, startTransition] = useTransition();
   const [notice, setNotice] = useState<Notice>(null);
   const [errors, setErrors] = useState<Record<string, string[]>>({});
+  const [step, setStep] = useState<Step | null>(null);
+  const [done, setDone] = useState(false);
 
   // <dialog> nativo: foco preso, Esc fecha e o fundo fica inerte (mesmo padrão dos outros diálogos).
   useEffect(() => {
@@ -47,6 +61,8 @@ export function ChangePasswordDialog({ open, onClose }: { open: boolean; onClose
     formRef.current?.reset();
     setErrors({});
     setNotice(null);
+    setStep(null);
+    setDone(false);
     onClose();
   };
 
@@ -59,14 +75,30 @@ export function ChangePasswordDialog({ open, onClose }: { open: boolean; onClose
     const form = e.currentTarget;
     const data = new FormData(form);
     startTransition(async () => {
-      const res = await changePassword({
-        currentPassword: data.get("currentPassword"),
-        newPassword: data.get("newPassword"),
-        confirmPassword: data.get("confirmPassword"),
-      });
+      if (!step) {
+        const res = await requestPasswordChange({
+          ...(hasPassword ? { currentPassword: data.get("currentPassword") } : {}),
+          newPassword: data.get("newPassword"),
+          confirmPassword: data.get("confirmPassword"),
+        });
+        if (res.ok && res.data) {
+          form.reset();
+          setErrors({});
+          setNotice(null);
+          setStep(res.data);
+        } else if (!res.ok) {
+          setErrors(res.fieldErrors ?? {});
+          setNotice({ kind: "error", text: res.error });
+        }
+        return;
+      }
+      const res = await confirmPasswordChange({ challengeId: step.challengeId, code: String(data.get("code") ?? "") });
       setErrors(res.ok ? {} : (res.fieldErrors ?? {}));
       setNotice(res.ok ? { kind: "ok", text: res.message ?? "Senha alterada." } : { kind: "error", text: res.error });
-      if (res.ok) form.reset();
+      if (res.ok) {
+        form.reset();
+        setDone(true);
+      }
     });
   };
 
@@ -82,7 +114,7 @@ export function ChangePasswordDialog({ open, onClose }: { open: boolean; onClose
       <header className="flex items-center justify-between gap-3 px-6 pt-6">
         <h2 id={titleId} className="flex items-center gap-2 font-heading text-xl font-semibold text-white">
           <KeyRound className="size-5 text-amber-300" aria-hidden />
-          Trocar senha
+          {hasPassword ? "Trocar senha" : "Definir senha"}
         </h2>
         <button
           type="button"
@@ -95,40 +127,55 @@ export function ChangePasswordDialog({ open, onClose }: { open: boolean; onClose
         </button>
       </header>
 
-      <form ref={formRef} onSubmit={onSubmit} noValidate className="space-y-3 px-6 pt-4 pb-6">
-        <p className="text-sm text-neutral-400">
-          Depois da troca, as sessões abertas em outros dispositivos são desconectadas.
-        </p>
-        <PasswordField
-          name="currentPassword"
-          label="Senha atual"
-          autoComplete="current-password"
-          error={errors.currentPassword?.[0]}
-        />
-        <PasswordField
-          name="newPassword"
-          label="Nova senha"
-          autoComplete="new-password"
-          placeholder="mín. 6 caracteres"
-          error={errors.newPassword?.[0]}
-        />
-        <PasswordField
-          name="confirmPassword"
-          label="Confirmar nova senha"
-          autoComplete="new-password"
-          error={errors.confirmPassword?.[0]}
-        />
+      <form method="post" ref={formRef} onSubmit={onSubmit} noValidate className="space-y-3 px-6 pt-4 pb-6">
+        {!step && (
+          <>
+            <p className="text-sm text-neutral-400">
+              Para confirmar, enviaremos um código ao e-mail da conta. Depois da troca, as sessões abertas em outros dispositivos
+              são desconectadas.
+            </p>
+            {hasPassword && (
+              <PasswordField name="currentPassword" label="Senha atual" autoComplete="current-password" error={errors.currentPassword?.[0]} />
+            )}
+            <PasswordField
+              name="newPassword"
+              label="Nova senha"
+              autoComplete="new-password"
+              placeholder="mín. 6 caracteres"
+              error={errors.newPassword?.[0]}
+            />
+            <PasswordField name="confirmPassword" label="Confirmar nova senha" autoComplete="new-password" error={errors.confirmPassword?.[0]} />
+          </>
+        )}
+
+        {step && !done && (
+          <>
+            <p className="flex gap-2.5 text-sm text-neutral-300">
+              <MailCheck className="mt-0.5 size-4 shrink-0 text-emerald-300" aria-hidden />
+              <span>
+                Enviamos um código para <strong className="text-white">{step.maskedEmail}</strong>. Digite-o para concluir a troca.
+              </span>
+            </p>
+            <CodeInput compact error={errors.code?.[0]} />
+            <ResendButton
+              onResend={() => resendAccountCode(step.challengeId)}
+              onResult={(r) => setNotice(r.ok ? { kind: "ok", text: r.message ?? "Código reenviado." } : { kind: "error", text: r.error })}
+            />
+          </>
+        )}
 
         {notice && <NoticeLine notice={notice} />}
 
         <div className="flex justify-end gap-2 pt-2">
           <button type="button" onClick={requestClose} disabled={pending} className={secondaryButton}>
-            {notice?.kind === "ok" ? "Fechar" : "Cancelar"}
+            {done ? "Fechar" : "Cancelar"}
           </button>
-          <button type="submit" disabled={pending} className={primaryButton}>
-            {pending && <Loader2 className="size-4 animate-spin" aria-hidden />}
-            Salvar senha
-          </button>
+          {!done && (
+            <button type="submit" disabled={pending} className={primaryButton}>
+              {pending && <Loader2 className="size-4 animate-spin" aria-hidden />}
+              {step ? "Confirmar" : "Enviar código"}
+            </button>
+          )}
         </div>
       </form>
     </dialog>

@@ -208,6 +208,96 @@ export const changePasswordSchema = z
     message: "A nova senha precisa ser diferente da atual.",
   });
 
+/** Conta sem senha (criada pelo Google) definindo a primeira: só a nova, duas vezes. */
+export const setPasswordSchema = z
+  .object({
+    newPassword: loginSchema.shape.password,
+    confirmPassword: z.string(),
+  })
+  .strict()
+  .refine((d) => d.newPassword === d.confirmPassword, {
+    path: ["confirmPassword"],
+    message: "As senhas não coincidem.",
+  });
+
+// ---------------------------------------------------------------------------
+// Cadastro, login e verificação por e-mail
+// ---------------------------------------------------------------------------
+
+/** E-mail guardado sempre em minúsculas (é único sem diferenciar maiúsculas). */
+export const emailSchema = z
+  .string("Informe um e-mail.")
+  .trim()
+  .toLowerCase()
+  .min(1, "Informe um e-mail.")
+  .max(254, "E-mail muito longo.")
+  .pipe(z.email("Informe um e-mail válido."));
+
+/** Login aceita o nome de usuário OU o e-mail da conta. */
+export const loginIdentifierSchema = z
+  .object({
+    identifier: z.string().trim().min(1, "Informe seu usuário ou e-mail.").max(254),
+    password: z.string().min(1, "Informe sua senha.").max(128, "Senha muito longa."),
+  })
+  .strict();
+
+export const signupSchema = z
+  .object({
+    username: usernameSchema,
+    email: emailSchema,
+    password: loginSchema.shape.password,
+    confirmPassword: z.string(),
+  })
+  .strict()
+  .refine((d) => d.password === d.confirmPassword, {
+    path: ["confirmPassword"],
+    message: "As senhas não coincidem.",
+  });
+
+/** Código de verificação: exatamente 6 dígitos (espaços colados junto são ignorados). */
+export const codeSchema = z
+  .string("Informe o código.")
+  .transform((v) => v.replace(/\s+/g, ""))
+  .pipe(z.string().regex(/^\d{6}$/, "O código tem 6 dígitos."));
+
+export const verifyCodeSchema = z
+  .object({
+    challengeId: idSchema,
+    code: codeSchema,
+    trustDevice: z.boolean().optional(),
+  })
+  .strict();
+
+export const resetPasswordSchema = z
+  .object({
+    challengeId: idSchema,
+    code: codeSchema,
+    newPassword: loginSchema.shape.password,
+    confirmPassword: z.string(),
+  })
+  .strict()
+  .refine((d) => d.newPassword === d.confirmPassword, {
+    path: ["confirmPassword"],
+    message: "As senhas não coincidem.",
+  });
+
+/** Troca/cadastro de e-mail pelo painel. A senha atual é exigida quando a conta tem senha. */
+export const changeEmailSchema = z
+  .object({
+    newEmail: emailSchema,
+    currentPassword: z.string().max(128, "Senha muito longa."),
+  })
+  .strict();
+
+/** Troca de e-mail: um código chega no e-mail atual e outro no novo. */
+export const confirmEmailChangeSchema = z
+  .object({
+    challengeId: idSchema,
+    code: codeSchema,
+    newEmailCode: codeSchema.optional(),
+  })
+  .strict();
+
 export const banSchema = z
   .object({
     duration: z.enum(Object.keys(BAN_DURATIONS) as [BanDuration, ...BanDuration[]], "Duração inválida."),

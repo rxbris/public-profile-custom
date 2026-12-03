@@ -12,20 +12,21 @@ A estrutura de arquivos segue o padrão App Router do Next.js 16, organizada por
 .
 ├── prisma/
 │   ├── schema.prisma                  # Definição do banco PostgreSQL e modelos ORM
-│   ├── seed.ts                        # Script de inicialização do administrador e perfil padrão
-│   └── create-user.ts                 # `npm run user:create`: cria outro usuário com perfil próprio
+│   └── seed.ts                        # Script de inicialização do administrador e perfil padrão
 ├── public/                            # Mídias estáticas padrão e assets procedurais
 │   └── uploads/                       # Diretório de fallback para uploads locais em desenvolvimento
 ├── src/
 │   ├── actions/                       # Server Actions (Mutações sem rotas REST)
 │   │   ├── admin.ts                   # Mutações de perfil, mídias e links sociais
-│   │   └── auth.ts                    # Ações de login e logout com rate limiting
+│   │   ├── account.ts                 # Troca de senha e de e-mail da própria conta (com código por e-mail)
+│   │   └── auth.ts                    # Login (usuário ou e-mail), cadastro, esqueci a senha, Google e logout
 │   ├── app/
 │   │   ├── (admin)/customize/         # Painel de personalização (/customize, autenticado)
 │   │   │   ├── layout.tsx             # Proteção de sessão, barra superior e logout
 │   │   │   └── page.tsx               # Seções "Envio de mídias" e "Perfil e redes"
 │   │   ├── (auth)/login/              # Rota pública de autenticação
-│   │   │   └── page.tsx               # Formulário de login dark glassmorphism
+│   │   │   ├── page.tsx               # Login, cadastro e "esqueci minha senha" (LoginForm.tsx)
+│   │   │   └── google/                # Primeiro acesso pelo Google: escolha do nome de usuário
 │   │   ├── (public)/                  # Rotas públicas
 │   │   │   ├── page.tsx               # Raiz (/): página que explica o app
 │   │   │   └── [username]/page.tsx    # Perfil público em /<usuário>, com SSR e cursor inline
@@ -33,6 +34,7 @@ A estrutura de arquivos segue o padrão App Router do Next.js 16, organizada por
 │   │   │   ├── upload/route.ts        # Upload seguro em 2 fases (sign/commit com Cloudflare R2)
 │   │   │   └── views/route.ts         # Contador atômico de visualizações por perfil (24h, cookie + IP)
 │   │   ├── logout/route.ts            # Apaga cookie de sessão órfão e leva ao /login (evita loop)
+│   │   ├── api/auth/google/           # Início e retorno do login com Google (OAuth + PKCE, sem libs)
 │   │   ├── globals.css                # Utilitários Tailwind v4, glassmorphism e animações
 │   │   └── layout.tsx                 # Root layout com injeção de fontes Google Fonts
 │   ├── components/
@@ -50,6 +52,10 @@ A estrutura de arquivos segue o padrão App Router do Next.js 16, organizada por
 │   ├── hooks/                         # useDismiss (fechar ao clicar fora/Esc), useCopyToClipboard, useSiteHost
 │   ├── lib/                           # Serviços, segurança e utilitários de infraestrutura
 │   │   ├── auth.ts                    # JWTs (jose) com tokenVersion, sessão validada no banco e cookies
+│   │   ├── auth-challenge.ts          # Códigos de 6 dígitos por e-mail (HMAC, 10 min, 5 tentativas, reenvio 60 s)
+│   │   ├── email.ts                   # Envio pelo Resend (ou terminal em dev) e modelos dos e-mails
+│   │   ├── google-oauth.ts            # Login com Google: URL, troca do código e validação do id_token
+│   │   ├── trusted-device.ts          # "Confiar neste dispositivo por 30 dias" (cookie + hash no banco)
 │   │   ├── brand.ts                   # Nome único da marca (BRAND_NAME)
 │   │   ├── db.ts                      # Instância singleton do Prisma Client
 │   │   ├── media-rules.ts             # MIME aceitos e limites de upload (compartilhado cliente/servidor)
@@ -151,7 +157,7 @@ Camada restrita ao administrador para personalização de todos os aspectos visu
 ### 3.1. Autenticação e Layout Administrativo
 * **Login:** `src/app/(auth)/login/page.tsx`
   * Formulário interativo estilizado em Dark Glassmorphism.
-  * Gerenciado via `useActionState` integrado à Server Action `loginAction`.
+  * Abas "Entrar" e "Criar conta", "Esqueci minha senha" e o passo do código por e-mail (`LoginForm.tsx`, Server Actions de `src/actions/auth.ts`).
   * Feedback visual de credenciais incorretas e estado de carregamento no botão de envio.
 * **Layout e Proteção:** `src/app/(admin)/customize/layout.tsx`
   * Valida a sessão no servidor chamando `requireAuth()`. Se o cookie for inválido, redireciona para `/login`.
@@ -208,7 +214,10 @@ O sistema adota Server Actions para todas as mutações administrativas, reduzin
 ### 4.2. Server Actions de Autenticação
 * **Arquivo:** `src/actions/auth.ts`
 * **Funções Exportadas:**
-  * `loginAction(prevState, formData)`: Aplica rate limiting (`src/lib/rate-limit.ts`: 5 tentativas/minuto por IP confiável da plataforma e 10 a cada 15 min por conta; compartilhado entre instâncias com Upstash Redis, em memória sem ele), valida o formulário via `loginSchema`, busca o usuário sem diferenciar maiúsculas, compara o hash da senha usando `bcrypt.compare` e define o cookie HTTP-only `admin_session` com o `tokenVersion` atual.
+  * `loginAction({ identifier, password })`: aceita nome de usuário OU e-mail. Aplica rate limiting (`src/lib/rate-limit.ts`: 5 tentativas/minuto por IP confiável e 10 a cada 15 min por conta), compara a senha com `bcrypt.compare` e, se o navegador não for confiável, manda um código ao e-mail da conta (`AuthChallenge`, purpose `LOGIN`). `verifyLoginCode` confere o código, cria a sessão (`admin_session` com o `tokenVersion` atual) e, se marcado, grava o "confiar neste dispositivo por 30 dias". Contas sem e-mail entram direto e o painel mostra a tela obrigatória de cadastro de e-mail.
+  * `signupAction` / `verifySignupCode`: cadastro (usuário + e-mail + senha). A conta só é criada depois do código; `checkUsername` checa a disponibilidade ao vivo.
+  * `forgotPasswordAction` / `resetPasswordAction`: redefinição por código; a resposta é igual exista a conta ou não.
+  * `completeGoogleSignup`: primeiro acesso pelo Google (escolha do nome de usuário). O login com Google não pede código.
   * `logoutAction()`: Incrementa `User.tokenVersion` (revoga a sessão em todos os dispositivos), remove o cookie com `clearSessionCookie()` e redireciona para `/login`.
 
 ### 4.3. Route Handlers (APIs Especializadas)

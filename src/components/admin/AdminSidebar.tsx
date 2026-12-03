@@ -20,6 +20,7 @@ import {
 import { PLATFORM_LABELS, SocialIcon } from "@/components/icons/SocialIcons";
 import { ADMIN_SECTIONS, useAdminTab, type SectionId } from "./AdminTabs";
 import { ChangePasswordButton, ChangePasswordDialog } from "./ChangePasswordButton";
+import { ChangeEmailButton, ChangeEmailDialog } from "./AccountEmail";
 import { cn, formatNumber } from "@/lib/utils";
 
 type SidebarLink = { id: string; platform: string; label: string | null; iconName: string; isActive: boolean };
@@ -32,6 +33,8 @@ type Props = {
   views: number;
   links: SidebarLink[];
   tracks: SidebarTrack[];
+  /** Segurança da conta: e-mail atual e se a conta já tem senha (criada pelo Google pode não ter). */
+  account: { email: string | null; hasPassword: boolean };
 };
 
 /** Troca de aba depois que o menu mobile fecha. */
@@ -50,6 +53,7 @@ export function AdminSidebar(props: Props) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [mobileMounted, setMobileMounted] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const [emailOpen, setEmailOpen] = useState(false);
   const mobileRef = useRef<HTMLDivElement>(null);
 
   const closeMobile = () => setMobileOpen(false);
@@ -128,7 +132,11 @@ export function AdminSidebar(props: Props) {
                 <SidebarBody {...props} active={active} onNavigate={(id) => selectAfterClose(() => selectTab(id), closeMobile)} />
               </div>
               <div className="border-t border-white/10 px-2 py-2">
-                <ChangePasswordButton onClick={() => selectAfterClose(() => setPasswordOpen(true), closeMobile)} />
+                <ChangeEmailButton onClick={() => selectAfterClose(() => setEmailOpen(true), closeMobile)} />
+                <ChangePasswordButton
+                  hasPassword={props.account.hasPassword}
+                  onClick={() => selectAfterClose(() => setPasswordOpen(true), closeMobile)}
+                />
               </div>
               <ViewsFooter views={props.views} />
             </div>
@@ -151,14 +159,21 @@ export function AdminSidebar(props: Props) {
             <SidebarBody {...props} active={active} onNavigate={selectTab} />
           </div>
           <div className="border-t border-white/10 px-3 py-2">
-            <ChangePasswordButton onClick={() => setPasswordOpen(true)} />
+            <ChangeEmailButton onClick={() => setEmailOpen(true)} />
+            <ChangePasswordButton hasPassword={props.account.hasPassword} onClick={() => setPasswordOpen(true)} />
           </div>
           <ViewsFooter views={props.views} />
         </div>
       </aside>
 
       {/* Fora do menu mobile: ele fica inert quando fechado e levaria o diálogo junto */}
-      <ChangePasswordDialog open={passwordOpen} onClose={() => setPasswordOpen(false)} />
+      <ChangePasswordDialog open={passwordOpen} onClose={() => setPasswordOpen(false)} hasPassword={props.account.hasPassword} />
+      <ChangeEmailDialog
+        open={emailOpen}
+        onClose={() => setEmailOpen(false)}
+        currentEmail={props.account.email}
+        hasPassword={props.account.hasPassword}
+      />
     </>
   );
 }

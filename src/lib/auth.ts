@@ -16,7 +16,8 @@ const ISSUER = "biolink";
 const AUDIENCE = "biolink-admin";
 
 /** userId é a identidade permanente; username pode mudar sem afetar privilégios ou banimentos. */
-export type SessionUser = { userId: string; username: string; role: Role };
+/** `email` null = conta antiga sem e-mail: o painel obriga a cadastrar um antes de seguir. */
+export type SessionUser = { userId: string; username: string; role: Role; email: string | null };
 export type TokenClaims = { userId: string; tokenVersion: number };
 
 export class UnauthorizedError extends Error {
@@ -95,12 +96,12 @@ export const verifySession = cache(async (): Promise<SessionUser | null> => {
 
   const user = await prisma.user.findUnique({
     where: { id: claims.userId },
-    select: { id: true, username: true, tokenVersion: true, role: true, bannedAt: true, banExpiresAt: true },
+    select: { id: true, username: true, email: true, tokenVersion: true, role: true, bannedAt: true, banExpiresAt: true },
   });
   if (!user || user.tokenVersion !== claims.tokenVersion) return null;
   // Banido (temporário ainda no prazo, ou permanente): a sessão deixa de valer.
   if (isBanActive(user)) return null;
-  return { userId: user.id, username: user.username, role: user.role };
+  return { userId: user.id, username: user.username, role: user.role, email: user.email };
 });
 
 /** Interrompe a execução (lança) quando não há sessão válida. Use em toda Server Action/rota protegida. */
@@ -164,8 +165,11 @@ export async function revokeSessions(userId: string): Promise<void> {
 const cookieOptions = () =>
   ({ httpOnly: true, secure: secureCookies(), sameSite: "strict", path: "/" }) as const;
 
+/** Opções completas do cookie de sessão (rotas que montam a própria resposta, ex.: retorno do Google). */
+export const sessionCookieOptions = () => ({ ...cookieOptions(), maxAge: SESSION_MAX_AGE });
+
 export async function setSessionCookie(token: string): Promise<void> {
-  (await cookies()).set(SESSION_COOKIE, token, { ...cookieOptions(), maxAge: SESSION_MAX_AGE });
+  (await cookies()).set(SESSION_COOKIE, token, sessionCookieOptions());
 }
 
 export async function clearSessionCookie(): Promise<void> {

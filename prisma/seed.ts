@@ -9,7 +9,7 @@ async function main() {
   if (!process.env.ADMIN_INIT_USERNAME || !process.env.ADMIN_INIT_PASSWORD) {
     throw new Error("ADMIN_INIT_USERNAME and ADMIN_INIT_PASSWORD must be set.");
   }
-  // Mesmas regras do login e do user:create: formato, tamanho e senha mínima.
+  // Mesmas regras do login e do cadastro: formato, tamanho e senha mínima.
   const parsed = loginSchema.safeParse({
     username: process.env.ADMIN_INIT_USERNAME,
     password: process.env.ADMIN_INIT_PASSWORD,

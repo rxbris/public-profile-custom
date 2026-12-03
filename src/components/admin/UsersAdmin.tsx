@@ -132,7 +132,7 @@ function CreateUserForm() {
   };
 
   return (
-    <form onSubmit={onSubmit} className={cn(cardClass, "p-4 sm:p-5")} noValidate>
+    <form method="post" onSubmit={onSubmit} className={cn(cardClass, "p-4 sm:p-5")} noValidate>
       <div className="mb-4 flex items-center gap-2 text-sm font-medium text-white">
         <UserPlus className="size-4 text-amber-300" aria-hidden />
         Cadastrar conta

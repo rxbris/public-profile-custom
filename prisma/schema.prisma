@@ -18,15 +18,21 @@ enum Role {
 model User {
   // Identidade permanente da conta. Tudo (perfil, privilégio, banimento) aponta para este id,
   // nunca para o username: trocar o nome de usuário não muda quem a pessoa é para o banco.
-  id           String   @id @default(uuid())
-  username     String   @unique
-  passwordHash String
+  id           String  @id @default(uuid())
+  username     String  @unique
+  // E-mail sempre confirmado por código (ou pelo Google): só é gravado depois da verificação.
+  // null = conta antiga criada antes do e-mail existir; ela é obrigada a cadastrar um no próximo login.
+  email        String? @unique
+  // null = conta criada pelo Google que ainda não definiu senha (só entra pelo Google até definir).
+  passwordHash String?
+  // Identificador estável da conta Google ("sub" do id_token). Não muda se o e-mail do Google mudar.
+  googleId     String? @unique
   // Versão das sessões: os JWTs carregam este número; incrementar revoga todas as sessões abertas.
-  tokenVersion Int      @default(0)
-  role         Role     @default(MEMBER)
+  tokenVersion Int     @default(0)
+  role         Role    @default(MEMBER)
   // Trava de unicidade do Ultra no próprio banco: só a conta Ultra tem 1 aqui (as demais, null).
   // Como a coluna é @unique, uma segunda conta com ultraSlot = 1 é recusada pelo PostgreSQL.
-  ultraSlot    Int?     @unique
+  ultraSlot    Int?    @unique
 
   // Banimento: bannedAt preenchido = banido. banExpiresAt null = permanente; com data = temporário
   // (deixa de valer sozinho quando a data passa).
@@ -34,11 +40,62 @@ model User {
   banExpiresAt DateTime?
   banReason    String?
 
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-  profile      Profile?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  profile        Profile?
+  challenges     AuthChallenge[]
+  trustedDevices TrustedDevice[]
 
   @@index([role])
+}
+
+/// Para que serve um código de verificação enviado por e-mail.
+enum ChallengePurpose {
+  SIGNUP // cadastro: a conta só é criada depois do código
+  LOGIN // login com usuário/e-mail e senha em dispositivo não confiável
+  PASSWORD_CHANGE // troca de senha pelo painel
+  PASSWORD_RESET // "esqueci minha senha"
+  EMAIL_ADD // conta antiga cadastrando o primeiro e-mail
+  EMAIL_CHANGE // troca de e-mail: código no e-mail atual E no novo
+}
+
+/// Código de verificação de 6 dígitos. O código nunca é gravado em texto: só o HMAC dele.
+model AuthChallenge {
+  id             String           @id @default(uuid())
+  purpose        ChallengePurpose
+  // null só no cadastro (a conta ainda não existe).
+  userId         String?
+  user           User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // Para onde o código foi enviado (minúsculas).
+  email          String
+  codeHash       String
+  // Troca de e-mail: HMAC do segundo código, enviado ao e-mail novo.
+  secondCodeHash String?
+  // Dados pendentes da operação (ex.: hash da nova senha, username do cadastro, novo e-mail).
+  payload        Json?
+  attempts       Int              @default(0)
+  sendCount      Int              @default(1)
+  lastSentAt     DateTime         @default(now())
+  expiresAt      DateTime
+  consumedAt     DateTime?
+  createdAt      DateTime         @default(now())
+
+  @@index([userId, purpose])
+  @@index([expiresAt])
+}
+
+/// "Confiar neste dispositivo por 30 dias": dispensa o código no login deste navegador.
+/// O cookie guarda um token aleatório; aqui fica só o SHA-256 dele.
+model TrustedDevice {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 model Profile {
@@ -47,19 +104,19 @@ model Profile {
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   // Identidade e Aparência
-  displayName     String  @default("rubris")
+  displayName          String    @default("rubris")
   // Aparência do nome de exibição (ver src/lib/display-name.ts) e a última troca do nome
   // (Membros só trocam a cada 14 dias). O @usuário fica no User e nunca muda com isso.
   displayNameFont      String    @default("gothic")
   displayNameEffect    String    @default("none")
   displayNameChangedAt DateTime?
   // Badges ao lado do nome, em ordem (ids de src/lib/badges.ts). Só a conta Ultra altera.
-  badges          String[] @default([])
-  bio             String? @default("ersticke und verblute †")
-  location        String? @default("Berlin")
-  avatarUrl       String?
-  hasHaloEffect   Boolean @default(true)
-  customCursorUrl String?
+  badges               String[]  @default([])
+  bio                  String?   @default("ersticke und verblute †")
+  location             String?   @default("Berlin")
+  avatarUrl            String?
+  hasHaloEffect        Boolean   @default(true)
+  customCursorUrl      String?
 
   // Fundo dos blocos do card público (card, player, jogo, favoritos), em % de 0 a 100.
   // Padrões = visual original (65% opaco + desfoque de 12px). Ver src/lib/card-surface.ts.
@@ -78,16 +135,16 @@ model Profile {
   presenceTextColor String?
 
   // Mídia de Fundo
-  backgroundType BackgroundType @default(VIDEO)
-  backgroundUrl  String?
+  backgroundType   BackgroundType @default(VIDEO)
+  backgroundUrl    String?
   // Efeito por cima do fundo (ver src/lib/background-effects.ts): "none", "snow", "rain"...
-  backgroundEffect String @default("none")
+  backgroundEffect String         @default("none")
 
   // Presença e Atividade (Discord Lanyard ou Manual)
-  discordUserId      String?
-  showDiscordStatus  Boolean @default(false)
-  manualStatusText   String?
-  manualActivityType String? // "LISTENING", "PLAYING"
+  discordUserId       String?
+  showDiscordStatus   Boolean   @default(false)
+  manualStatusText    String?
+  manualActivityType  String? // "LISTENING", "PLAYING"
   // Última vez que a Lanyard mostrou o usuário fora do "offline" (base do "Offline há X").
   discordLastOnlineAt DateTime?
 
