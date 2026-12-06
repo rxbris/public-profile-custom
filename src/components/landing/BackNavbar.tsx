@@ -16,10 +16,11 @@ export function BackNavbar() {
         </Link>
         <Link
           href="/"
-          className="group flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.06] px-4 py-2 text-sm font-medium text-white transition hover:bg-white/10"
+          className="group flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.06] px-4 py-2 text-sm font-medium whitespace-nowrap text-white transition hover:bg-white/10"
         >
           <ArrowLeft className="size-4 transition group-hover:-translate-x-0.5" aria-hidden />
-          Voltar ao início
+          {/* Tela estreita: só "Voltar", para não quebrar o botão em duas linhas */}
+          Voltar<span className="max-[399px]:hidden"> ao início</span>
         </Link>
       </nav>
     </div>

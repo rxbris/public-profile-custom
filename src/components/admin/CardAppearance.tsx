@@ -29,6 +29,7 @@ import {
   PRESENCE_OPACITY_DEFAULT,
   PRESENCE_TEXT_DEFAULT_HEX,
   cardSurfaceStyle,
+  glassLayers,
   presenceSurfaceStyle,
   type CardSurface,
   type PresenceSurface,
@@ -36,7 +37,8 @@ import {
 import { useDismiss } from "@/hooks/useDismiss";
 import { clamp, cn } from "@/lib/utils";
 import { cardClass, inputClass, primaryButton, secondaryButton, type Notice } from "./ui";
-import type { BackgroundKind } from "@/types";
+import { useAdminTab, type SectionId } from "./AdminTabs";
+import type { ActionResult, BackgroundKind } from "@/types";
 
 type Background = { type: BackgroundKind; url: string | null };
 
@@ -81,22 +83,28 @@ type Draft<T extends object> = ReturnType<typeof useDraft<T>>;
  * Os controles só mexem nas prévias. Ao mudar qualquer coisa, sobe uma barra no rodapé da tela com
  * "Redefinir" (volta ao último estado salvo) e "Salvar". Salvar manda só o que mudou ao updateProfile;
  * o card público usa os novos valores na próxima carga (a página é renderizada a cada requisição).
+ * `extra` = outro rascunho da mesma aba (fundo, avatar, cursor…) salvo pela MESMA barra.
  */
+export type ExtraDraft = { dirty: boolean; save: () => Promise<ActionResult>; discard: () => void };
+
 export function AppearanceEditors({
   card,
   presence,
   background,
+  extra,
 }: {
   card: CardSurface;
   presence: PresenceSurface;
   background: Background;
+  extra?: ExtraDraft;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const cardDraft = useDraft(card, CARD_DEFAULTS);
   const presenceDraft = useDraft(presence, PRESENCE_DEFAULTS);
   const [result, setResult] = useState<Notice>(null);
-  const dirty = cardDraft.dirty || presenceDraft.dirty;
+  const appearanceDirty = cardDraft.dirty || presenceDraft.dirty;
+  const dirty = appearanceDirty || Boolean(extra?.dirty);
 
   // A mensagem "salvo" some sozinha depois de um tempo.
   useEffect(() => {
@@ -115,6 +123,18 @@ export function AppearanceEditors({
 
   const save = () =>
     startTransition(async () => {
+      if (extra?.dirty) {
+        const res = await extra.save();
+        if (!res.ok) {
+          setResult({ kind: "error", text: res.error });
+          return;
+        }
+      }
+      if (!appearanceDirty) {
+        setResult({ kind: "ok", text: "Alterações salvas." });
+        router.refresh();
+        return;
+      }
       const c = cardDraft.draft;
       const p = presenceDraft.draft;
       const res = await updateProfile({
@@ -143,6 +163,7 @@ export function AppearanceEditors({
   const discard = () => {
     cardDraft.revert();
     presenceDraft.revert();
+    extra?.discard();
     setResult(null);
   };
 
@@ -165,6 +186,7 @@ export function AppearanceEditors({
         disabled={pending}
       />
       <SaveBar
+        section="midia"
         state={pending ? "saving" : dirty ? "dirty" : result ? result.kind : null}
         message={result?.text}
         onSave={save}
@@ -327,17 +349,21 @@ function PresenceEditor({
  * Pílula fixa no canto inferior da tela. Entra com um pulo (mola) quando há alterações, mostra
  * "salvando…" e, depois de salvar, "Alterações salvas" por alguns segundos antes de sumir.
  */
-function SaveBar({
+export function SaveBar({
+  section,
   state,
   message,
   onSave,
   onDiscard,
 }: {
+  /** Aba dona da barra: só aparece com ela aberta (as abas visitadas continuam montadas, ocultas). */
+  section: SectionId;
   state: "dirty" | "saving" | "ok" | "error" | null;
   message?: string;
   onSave: () => void;
   onDiscard: () => void;
 }) {
+  const [activeTab] = useAdminTab();
   const showActions = state === "dirty" || state === "saving" || state === "error";
   // Portal no <body>: o painel em volta usa backdrop-filter, o que faria o `fixed` se prender a ele
   // (e não à tela). Só existe no navegador; no servidor (e na hidratação) não renderiza nada.
@@ -346,7 +372,7 @@ function SaveBar({
     () => true,
     () => false,
   );
-  if (!mounted || !state) return null;
+  if (!mounted || !state || activeTab !== section) return null;
   return createPortal(
     <div
       role="region"
@@ -928,8 +954,11 @@ function PreviewStage({ background, children }: { background: Background; childr
 
 /** Card em miniatura. Com `sample`, mostra nome/bio/local de exemplo nas cores escolhidas. */
 function MiniCard({ style, sample = false, children }: { style: CSSProperties; sample?: boolean; children?: ReactNode }) {
+  // Mesma separação do card público: o vidro da caixa do Discord na prévia também precisa funcionar.
+  const { box, glass } = glassLayers(style);
   return (
-    <div className="relative w-full max-w-[300px] rounded-2xl border border-white/10 p-4 pt-7 shadow-2xl" style={style}>
+    <div className="relative isolate w-full max-w-[300px] rounded-2xl border border-white/10 p-4 pt-7 shadow-2xl" style={box}>
+      <span aria-hidden className="pointer-events-none absolute inset-0 -z-10 rounded-[inherit]" style={glass} />
       <span className="absolute -top-5 left-1/2 size-10 -translate-x-1/2 rounded-full border-2 border-white/15 bg-neutral-700" />
       <div className="flex flex-col items-center gap-1 text-center">
         {sample ? (

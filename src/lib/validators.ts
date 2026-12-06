@@ -1,11 +1,12 @@
 import { z } from "zod";
-import { ACTIVITY_TYPES, SOCIAL_PLATFORMS } from "@/types";
+import { ACTIVITY_TYPES, MAX_TRACKS, SOCIAL_PLATFORMS } from "@/types";
 import { DISCORD_ID_RE } from "@/lib/utils";
 import { HEX_COLOR_RE } from "@/lib/card-surface";
 import { BACKGROUND_EFFECTS } from "@/lib/background-effects";
 import { DISPLAY_NAME_EFFECTS, DISPLAY_NAME_FONTS } from "@/lib/display-name";
 import { BADGE_IDS } from "@/lib/badges";
-import { ASSIGNABLE_ROLES, BAN_DURATIONS, type BanDuration } from "@/lib/roles";
+import { ASSIGNABLE_ROLES, BAN_DURATIONS, REASON_MAX, REASON_MIN, type BanDuration } from "@/lib/roles";
+import { MANUAL_PREMIUM_DURATIONS, type ManualPremiumDuration } from "@/lib/premium";
 
 // ---------------------------------------------------------------------------
 // Primitivas de sanitização
@@ -170,14 +171,58 @@ export const socialLinkSchema = z
   })
   .strict();
 
-export const socialLinkUpdateSchema = z
+/**
+ * Aba Redes: a lista inteira, na ordem do card. id = link já salvo; null = link novo. O que estava salvo
+ * e não veio na lista é apagado (o servidor confere que cada id é do próprio perfil).
+ */
+export const socialLinksSaveSchema = z
+  .array(
+    z
+      .object({
+        id: z.uuid("ID inválido.").nullable(),
+        platform: z.enum(SOCIAL_PLATFORMS),
+        label: optionalText(40),
+        url: httpsUrl,
+        isActive: z.boolean(),
+      })
+      .strict(),
+  )
+  .max(20, "Limite de 20 redes.")
+  .refine((list) => {
+    const ids = list.flatMap((l) => (l.id ? [l.id] : []));
+    return new Set(ids).size === ids.length;
+  }, "Links duplicados.");
+
+/** Arquivo enviado com `stage: true` em /api/upload: chave + token de posse emitidos para este perfil. */
+export const stagedUploadSchema = z.object({ key: z.string().max(200), token: z.string().max(200) }).strict();
+
+/**
+ * Gerenciador de áudio: a playlist inteira, na ordem, e o "embaralhar". Faixa nova (id null) precisa de
+ * um arquivo de áudio preparado; capa: ausente = mantém, null = remove, objeto = troca.
+ */
+export const tracksSaveSchema = z
   .object({
-    label: optionalText(40),
-    url: httpsUrl,
+    tracks: z
+      .array(
+        z
+          .object({
+            id: z.uuid("ID inválido.").nullable(),
+            title: optionalText(60),
+            artist: optionalText(60),
+            audio: stagedUploadSchema.optional(),
+            cover: stagedUploadSchema.nullable().optional(),
+          })
+          .strict()
+          .refine((t) => t.id !== null || t.audio !== undefined, "Áudio novo sem arquivo."),
+      )
+      .max(MAX_TRACKS, `Limite de ${MAX_TRACKS} músicas.`)
+      .refine((list) => {
+        const ids = list.flatMap((t) => (t.id ? [t.id] : []));
+        return new Set(ids).size === ids.length;
+      }, "Músicas duplicadas."),
+    shuffleTracks: z.boolean(),
   })
-  .partial()
-  .strict()
-  .refine((d) => Object.keys(d).length > 0, "Nada para atualizar.");
+  .strict();
 
 export const trackUpdateSchema = z
   .object({
@@ -189,11 +234,39 @@ export const trackUpdateSchema = z
 export const idSchema = z.uuid("ID inválido.");
 
 // ---------------------------------------------------------------------------
-// Admin (privilégio Ultra)
+// Admin (equipe: Ultra e moderadores)
 // ---------------------------------------------------------------------------
 
 /** ULTRA não está entre as opções: o painel nunca consegue atribuí-lo. */
-export const assignableRoleSchema = z.enum(ASSIGNABLE_ROLES, "Privilégio inválido.");
+export const assignableRoleSchema = z.enum(ASSIGNABLE_ROLES, "Cargo inválido.");
+
+/**
+ * Motivo de uma ação da equipe: obrigatório, vai para o log de auditoria ("por quê").
+ * No banimento ele também aparece para a pessoa banida no login.
+ */
+export const reasonSchema = z
+  .string("Informe o motivo.")
+  .transform(sanitizeText)
+  .pipe(
+    z
+      .string()
+      .min(REASON_MIN, `Informe o motivo (mín. ${REASON_MIN} caracteres).`)
+      .max(REASON_MAX, `Máximo de ${REASON_MAX} caracteres.`),
+  );
+
+export const reasonOnlySchema = z.object({ reason: reasonSchema }).strict();
+
+export const roleChangeSchema = z.object({ role: assignableRoleSchema, reason: reasonSchema }).strict();
+
+export const premiumGrantSchema = z
+  .object({
+    duration: z.enum(
+      Object.keys(MANUAL_PREMIUM_DURATIONS) as [ManualPremiumDuration, ...ManualPremiumDuration[]],
+      "Prazo inválido.",
+    ),
+    reason: reasonSchema,
+  })
+  .strict();
 
 export const adminCreateUserSchema = loginSchema
   .extend({ username: newUsernameSchema, role: assignableRoleSchema })
@@ -307,7 +380,8 @@ export const confirmEmailChangeSchema = z
 export const banSchema = z
   .object({
     duration: z.enum(Object.keys(BAN_DURATIONS) as [BanDuration, ...BanDuration[]], "Duração inválida."),
-    reason: optionalText(120).optional(),
+    // Obrigatório: vai para o log de auditoria e aparece para a pessoa no login.
+    reason: reasonSchema,
   })
   .strict();
 
@@ -328,6 +402,14 @@ export function fieldErrorsOf(error: z.ZodError): Record<string, string[]> {
 }
 
 /** Badges atribuídos pela conta Ultra: ids conhecidos, sem repetição, na ordem escolhida. */
+/** Filtro do log de auditoria: página anterior a `before` (id do último registro visto). */
+export const auditQuerySchema = z
+  .object({
+    before: idSchema.optional(),
+    username: z.string().trim().toLowerCase().max(30).optional(),
+  })
+  .strict();
+
 export const badgesSchema = z
   .array(z.enum(BADGE_IDS))
   .max(BADGE_IDS.length)

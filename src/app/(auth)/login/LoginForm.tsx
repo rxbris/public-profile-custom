@@ -14,6 +14,7 @@ import {
 } from "@/actions/auth";
 import { CodeInput, ResendButton, TrustDeviceCheckbox } from "@/components/auth/CodeField";
 import { UsernameField } from "@/components/auth/UsernameField";
+import { SignupTermsNote } from "@/components/auth/SignupTermsNote";
 import { cn } from "@/lib/utils";
 import type { ActionResult } from "@/types";
 
@@ -51,8 +52,17 @@ const HEADINGS: Record<Mode, { title: string; subtitle: string }> = {
 };
 
 /** Login (usuário ou e-mail), cadastro, "esqueci minha senha" e o passo do código por e-mail. */
-export function LoginForm({ googleEnabled, initialError }: { googleEnabled: boolean; initialError?: string }) {
-  const [mode, setMode] = useState<Mode>("login");
+export function LoginForm({
+  googleEnabled,
+  initialError,
+  initialUsername,
+}: {
+  googleEnabled: boolean;
+  initialError?: string;
+  /** Veio do campo "mypfp.me/seu-nome" da página inicial: abre já em "Criar conta" com o nome preenchido. */
+  initialUsername?: string;
+}) {
+  const [mode, setMode] = useState<Mode>(initialUsername !== undefined ? "signup" : "login");
   const [step, setStep] = useState<Step | null>(null);
   const [feedback, setFeedback] = useState<Feedback>(initialError ? { error: initialError } : {});
   const [pending, startTransition] = useTransition();
@@ -273,7 +283,7 @@ export function LoginForm({ googleEnabled, initialError }: { googleEnabled: bool
               noValidate
               className="space-y-4"
             >
-              <UsernameField inputClass={inputClass} error={feedback.fields?.username?.[0]} />
+              <UsernameField inputClass={inputClass} error={feedback.fields?.username?.[0]} initialValue={initialUsername} />
               <label className="block">
                 <span className="mb-2 block text-sm text-neutral-300">E-mail</span>
                 <input
@@ -305,17 +315,7 @@ export function LoginForm({ googleEnabled, initialError }: { googleEnabled: bool
               />
               <FeedbackLine feedback={feedback} />
               <SubmitButton pending={pending} label="Continuar" pendingLabel="Enviando código…" />
-              <p className="text-center text-xs text-neutral-500">
-                Ao criar a conta, você concorda com os{" "}
-                <Link href="/termos" target="_blank" className="text-neutral-300 underline-offset-4 hover:text-white hover:underline">
-                  Termos de Uso
-                </Link>{" "}
-                e a{" "}
-                <Link href="/privacidade" target="_blank" className="text-neutral-300 underline-offset-4 hover:text-white hover:underline">
-                  Política de Privacidade
-                </Link>
-                .
-              </p>
+              <SignupTermsNote />
             </form>
           )}
 

@@ -18,7 +18,8 @@ import {
   X,
 } from "lucide-react";
 import { PLATFORM_LABELS, SocialIcon } from "@/components/icons/SocialIcons";
-import { ADMIN_SECTIONS, useAdminTab, type SectionId } from "./AdminTabs";
+import { ADMIN_SECTIONS, canSeeSection, useAdminTab, type SectionId } from "./AdminTabs";
+import type { Role } from "@/lib/roles";
 import { ChangePasswordButton, ChangePasswordDialog } from "./ChangePasswordButton";
 import { ChangeEmailButton, ChangeEmailDialog } from "./AccountEmail";
 import { TrustedDevicesButton } from "./TrustedDevicesButton";
@@ -29,8 +30,8 @@ type SidebarTrack = { id: string; title: string | null; audioUrl: string | null 
 
 type Props = {
   username: string;
-  /** Privilégio Ultra: mostra a aba Admin. */
-  isUltra: boolean;
+  /** Cargo: Ultra e moderadores veem as abas da equipe (Admin e Auditoria). */
+  role: Role;
   views: number;
   links: SidebarLink[];
   tracks: SidebarTrack[];
@@ -60,10 +61,10 @@ export function AdminSidebar(props: Props) {
   const closeMobile = () => setMobileOpen(false);
   useDismiss(mobileOpen, closeMobile, [mobileRef]);
 
-  // #admin aberto por quem não é Ultra (link antigo, URL digitada): volta para a visão geral.
+  // Aba da equipe aberta por quem não é da equipe (link antigo, URL digitada): volta para a visão geral.
   useEffect(() => {
-    if (active === "admin" && !props.isUltra) selectTab("inicio");
-  }, [active, props.isUltra, selectTab]);
+    if (!canSeeSection(active, props.role)) selectTab("inicio");
+  }, [active, props.role, selectTab]);
 
   return (
     <>
@@ -184,7 +185,7 @@ export function AdminSidebar(props: Props) {
 /** Conteúdo comum da sidebar (desktop) e do menu expandido (celular). */
 function SidebarBody({
   username,
-  isUltra,
+  role,
   links,
   tracks,
   active,
@@ -203,7 +204,7 @@ function SidebarBody({
     <div className="space-y-1">
       {/* Navegação principal */}
       <nav aria-label="Seções do painel" className="space-y-0.5">
-        {ADMIN_SECTIONS.filter((s) => isUltra || !("ultraOnly" in s)).map(({ id, label, icon: Icon }) => {
+        {ADMIN_SECTIONS.filter((s) => canSeeSection(s.id, role)).map(({ id, label, icon: Icon }) => {
           const isActive = active === id;
           return (
             <button
@@ -222,9 +223,9 @@ function SidebarBody({
               />
               <span className="flex-1 text-left">{label}</span>
               {counts[id] !== undefined && <CountBadge>{counts[id]}</CountBadge>}
-              {id === "admin" && (
+              {"permission" in ADMIN_SECTIONS.find((s) => s.id === id)! && (
                 <span className="rounded-full border border-fuchsia-300/25 bg-fuchsia-300/10 px-2 py-0.5 text-[10px] font-medium tracking-wide text-fuchsia-200 uppercase">
-                  Ultra
+                  Equipe
                 </span>
               )}
             </button>

@@ -8,18 +8,17 @@ import { nextNameChangeAt } from "@/lib/display-name";
 
 const DAY = 24 * 60 * 60 * 1000;
 
-test("Membro espera 14 dias entre trocas do nome de exibição; Premium e Ultra não esperam", () => {
+test("sem Premium espera 14 dias entre trocas do nome de exibição; com Premium (ou Ultra) não espera", () => {
   const now = new Date("2026-11-27T12:00:00Z");
   const fiveDaysAgo = new Date(now.getTime() - 5 * DAY);
 
-  const next = nextNameChangeAt("MEMBER", fiveDaysAgo, now);
+  const next = nextNameChangeAt(false, fiveDaysAgo, now);
   assert.ok(next);
   assert.equal(next.getTime(), fiveDaysAgo.getTime() + 14 * DAY);
 
-  assert.equal(nextNameChangeAt("MEMBER", new Date(now.getTime() - 14 * DAY), now), null, "14 dias completos libera");
-  assert.equal(nextNameChangeAt("MEMBER", null, now), null, "nunca trocou: pode trocar");
-  assert.equal(nextNameChangeAt("PREMIUM", fiveDaysAgo, now), null);
-  assert.equal(nextNameChangeAt("ULTRA", fiveDaysAgo, now), null);
+  assert.equal(nextNameChangeAt(false, new Date(now.getTime() - 14 * DAY), now), null, "14 dias completos libera");
+  assert.equal(nextNameChangeAt(false, null, now), null, "nunca trocou: pode trocar");
+  assert.equal(nextNameChangeAt(true, fiveDaysAgo, now), null);
 });
 
 test("badges: só ids conhecidos, sem repetição", () => {

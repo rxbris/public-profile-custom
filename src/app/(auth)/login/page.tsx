@@ -23,8 +23,12 @@ const GOOGLE_ERRORS: Record<string, string> = {
 };
 
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
-  const { erro } = await searchParams;
+  const { erro, criar } = await searchParams;
   const initialError = typeof erro === "string" ? GOOGLE_ERRORS[erro] : undefined;
+  // ?criar=nome vem do campo "mypfp.me/seu-nome" da página inicial. Só um rascunho: o formulário
+  // checa a disponibilidade e o servidor valida de novo ao criar a conta.
+  const initialUsername =
+    typeof criar === "string" ? criar.trim().replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 30) : undefined;
 
   // Já logado (validado no banco, não só pela assinatura do JWT)? Vai direto para o painel.
   // Cookie órfão (usuário/perfil inexistente, sessão revogada) apenas mostra o formulário: sem loop.
@@ -41,7 +45,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
         <main className="flex flex-1 items-center justify-center px-4 py-12">
           {/* Mesmo painel do hero da página inicial: escuro, translúcido, com desfoque leve */}
           <section className="w-full max-w-md rounded-[2rem] border border-white/10 bg-neutral-950/75 p-8 shadow-2xl shadow-black/40 backdrop-blur-md sm:p-12">
-            <LoginForm googleEnabled={googleConfigured()} initialError={initialError} />
+            <LoginForm googleEnabled={googleConfigured()} initialError={initialError} initialUsername={initialUsername} />
           </section>
         </main>
       </div>

@@ -5,8 +5,6 @@ const isDev = process.env.NODE_ENV !== "production";
 
 /** O que cada área do site precisa de terceiros. Nada além do necessário em cada rota. */
 type CspScope = {
-  /** Widget do post de divulgação do X (convite "crie o seu" no perfil público). */
-  xEmbed: boolean;
   /** Lanyard (status do Discord no widget de atividade do perfil público). */
   lanyard: boolean;
   /** PUT direto no bucket R2 pela URL pré-assinada (painel). */
@@ -17,16 +15,14 @@ type CspScope = {
  * Content-Security-Policy. Mídias só do próprio site e do bucket R2; imagens externas apenas dos CDNs
  * usados pelo widget de atividade (Discord/Spotify). Scripts inline são necessários para o payload do
  * App Router (sem nonce, a página seria 100% dinâmica); em desenvolvimento o HMR precisa de eval e WebSocket.
- * Scripts/frames do X e conexões com a Lanyard/R2 só entram nas rotas que os usam: /login e /customize
- * (sessão e senha) não executam script de terceiros.
+ * Nenhum script ou frame de terceiros; conexões com a Lanyard/R2 só entram nas rotas que as usam.
  */
 function contentSecurityPolicy(scope: CspScope): string {
   const r2 = r2Domain ? `https://${r2Domain}` : "";
-  const x = scope.xEmbed ? ["https://platform.x.com", "https://platform.twitter.com"] : [];
   const directives: Record<string, string[]> = {
     "default-src": ["'self'"],
-    "script-src": ["'self'", "'unsafe-inline'", ...x, ...(isDev ? ["'unsafe-eval'"] : [])],
-    "frame-src": x.length ? x : ["'none'"],
+    "script-src": ["'self'", "'unsafe-inline'", ...(isDev ? ["'unsafe-eval'"] : [])],
+    "frame-src": ["'none'"],
     "style-src": ["'self'", "'unsafe-inline'"],
     "img-src": ["'self'", "data:", "blob:", r2, "https://cdn.discordapp.com", "https://media.discordapp.net", "https://i.scdn.co", "https://avatars.githubusercontent.com"],
     "media-src": ["'self'", "blob:", r2],
@@ -53,6 +49,9 @@ const csp = (scope: CspScope) => [{ key: "Content-Security-Policy", value: conte
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // Em `next dev`, o Next imprime os argumentos de cada Server Action no terminal, inclusive senhas e
+  // códigos de verificação digitados no login/cadastro. Desligado para nada sensível ir parar em log.
+  logging: { serverFunctions: false },
   turbopack: {
     rules: {
       "*.css": {
@@ -81,15 +80,15 @@ const nextConfig: NextConfig = {
           { key: "X-Frame-Options", value: "DENY" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
-          ...csp({ xEmbed: true, lanyard: true, r2Upload: false }),
+          ...csp({ lanyard: true, r2Upload: false }),
           // HSTS só em produção (HTTPS); em desenvolvimento quebraria o acesso via http://.
           ...(isDev ? [] : [{ key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" }]),
         ],
       },
-      { source: "/customize", headers: csp({ xEmbed: false, lanyard: false, r2Upload: true }) },
-      { source: "/customize/:path*", headers: csp({ xEmbed: false, lanyard: false, r2Upload: true }) },
-      { source: "/login", headers: csp({ xEmbed: false, lanyard: false, r2Upload: false }) },
-      { source: "/login/:path*", headers: csp({ xEmbed: false, lanyard: false, r2Upload: false }) },
+      { source: "/customize", headers: csp({ lanyard: false, r2Upload: true }) },
+      { source: "/customize/:path*", headers: csp({ lanyard: false, r2Upload: true }) },
+      { source: "/login", headers: csp({ lanyard: false, r2Upload: false }) },
+      { source: "/login/:path*", headers: csp({ lanyard: false, r2Upload: false }) },
     ];
   },
 };

@@ -7,6 +7,7 @@ import { consumeRateLimit } from "@/lib/rate-limit";
 import { revalidateProfilePages } from "@/lib/revalidate";
 import {
   ALLOWED_BY_KIND,
+  backgroundTypeFor,
   maxBytesFor,
   buildObjectKey,
   createUploadTarget,
@@ -16,10 +17,9 @@ import {
   kindFromKey,
   mimeFromKey,
   normalizeMime,
+  inspectUpload,
   publicUrlFor,
-  readObjectHead,
   signUploadToken,
-  sniffMime,
   storageMode,
   verifyUploadToken,
   writeLocalObject,
@@ -32,6 +32,9 @@ import type { UploadKind } from "@/types";
  *                               e um token HMAC que amarra a chave a ESTE perfil e a ESTE tipo de mídia.
  *  2. PUT direto no R2       -> navegador envia o arquivo.
  *  3. POST {action:"commit"} -> confere o token (posse), lê os magic bytes; se inválido, apaga; se válido, grava no perfil.
+ *     Com `stage: true` (o painel sempre usa), só valida e devolve a URL: a mídia entra no perfil quando
+ *     a pessoa clica em "Salvar" (saveMediaChanges / saveTracks em src/actions/admin.ts), que conferem o
+ *     token e o arquivo de novo. Nada do perfil muda e o arquivo antigo não é apagado até lá.
  * Em desenvolvimento sem R2, o passo 2 usa PUT nesta mesma rota (com o mesmo token) e grava em public/uploads.
  */
 
@@ -62,6 +65,7 @@ const bodySchema = z.discriminatedUnion("action", [
     key: z.string().max(200),
     token: z.string().max(200),
     trackId: z.uuid().optional(),
+    stage: z.boolean().optional(),
   }),
 ]);
 
@@ -118,7 +122,8 @@ export async function POST(request: NextRequest) {
   if (!isValidObjectKey(body.key, body.kind)) return error("Chave inválida.", 400);
   if (!verifyUploadToken(body.token, profile.id, body.kind, body.key)) return error("Upload não autorizado.", 403);
 
-  const isTrackMedia = body.kind === "audio" || body.kind === "audioCover";
+  // Preparado (stage): só valida e devolve a URL; a faixa recebe o arquivo ao salvar (saveTracks).
+  const isTrackMedia = (body.kind === "audio" || body.kind === "audioCover") && !body.stage;
   const track =
     isTrackMedia && body.trackId
       ? await prisma.track.findFirst({ where: { id: body.trackId, profileId: profile.id } })
@@ -129,23 +134,27 @@ export async function POST(request: NextRequest) {
     return error("Música não encontrada.", 404);
   }
 
-  const object = await readObjectHead(body.key);
-  if (!object) return error("Arquivo não encontrado no armazenamento.", 404);
-
-  const declared = mimeFromKey(body.key);
-  const sniffed = sniffMime(object.head, declared);
-  const valid =
-    sniffed !== null &&
-    sniffed === declared &&
-    ALLOWED_BY_KIND[body.kind].includes(sniffed) &&
-    object.size <= maxBytesFor(sniffed);
-
-  if (!valid) {
+  const inspected = await inspectUpload(body.key, body.kind);
+  if (inspected.status === "missing") return error("Arquivo não encontrado no armazenamento.", 404);
+  if (inspected.status === "invalid") {
     await deleteObject(body.key);
     return error("Conteúdo do arquivo não corresponde a um formato permitido.", 422);
   }
+  const sniffed = inspected.mime;
 
   const url = publicUrlFor(body.key);
+  if (body.stage) {
+    // Preparado: o painel mostra a prévia e guarda chave + token até a pessoa salvar ou descartar.
+    return NextResponse.json(
+      {
+        url,
+        key: body.key,
+        token: body.token,
+        backgroundType: body.kind === "background" ? backgroundTypeFor(sniffed) : null,
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  }
   const data: Record<string, unknown> = {};
 
   if (track && (body.kind === "audio" || body.kind === "audioCover")) {
@@ -158,9 +167,7 @@ export async function POST(request: NextRequest) {
     const field = PROFILE_FIELD_BY_KIND[body.kind];
     if (profile[field] === url) return error("Este arquivo já foi salvo.", 409);
     data[field] = url;
-    if (body.kind === "background") {
-      data.backgroundType = sniffed === "image/gif" ? "GIF" : sniffed.startsWith("video/") ? "VIDEO" : "IMAGE";
-    }
+    if (body.kind === "background") data.backgroundType = backgroundTypeFor(sniffed);
     await prisma.profile.update({ where: { id: profile.id }, data });
     await deleteByPublicUrl(profile[field]);
   }

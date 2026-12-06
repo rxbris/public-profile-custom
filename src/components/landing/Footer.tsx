@@ -1,8 +1,9 @@
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowUp, Bug, Mail } from "lucide-react";
+import { ArrowUp, ArrowUpRight, Bug, Mail } from "lucide-react";
 import { BRAND_NAME, CREATOR_GITHUB, SUPPORT_EMAIL } from "@/lib/brand";
 import { GitHubIcon, SocialIcon } from "@/components/icons/SocialIcons";
+import { GlowBorder } from "./GlowBorder";
 import { NAV_LINKS } from "./nav-links";
 
 const CONTACT_EMAIL = SUPPORT_EMAIL;
@@ -37,118 +38,76 @@ const CONTACTS = [
   },
 ];
 
-/** Rodapé da página inicial: contato, navegação e créditos. Alvo do link "Contato" da navbar. */
+const linkClass = "text-neutral-300 transition hover:text-white";
+const columnTitle = "mb-4 font-mono text-[11px] tracking-[0.2em] text-neutral-500 uppercase";
+
+/** Rodapé da página inicial: "Fale comigo" (alvo do link "Contato" da navbar), navegação e créditos. */
 export function Footer() {
   return (
-    // Faixa de ponta a ponta, mais escura que o resto da página para destacar o rodapé.
-    <footer
-      id="contato"
-      aria-labelledby="contato-titulo"
-      className="mt-16 scroll-mt-24 border-t border-white/10 bg-neutral-950/90"
-    >
-      <div className="mx-auto max-w-6xl px-6 pt-14 pb-8 sm:pt-16">
-        {/* Chamada de contato */}
-        <div className="flex flex-col gap-8 lg:flex-row lg:items-start lg:justify-between">
-          <div className="max-w-sm">
-            <h2
-              id="contato-titulo"
-              className="font-heading text-2xl font-semibold text-white sm:text-3xl"
-            >
-              Fale comigo
-            </h2>
-            <p className="mt-3 text-neutral-400">
-              Dúvidas, sugestões de recursos ou quer mostrar o perfil que você
-              montou? Manda uma mensagem.
-            </p>
-          </div>
-
-          <ul className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-3 lg:max-w-2xl">
-            {CONTACTS.map((c) => (
-              <li key={c.title}>
-                <a
-                  href={c.href}
-                  className="group flex h-full flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-5 transition hover:border-amber-300/30 hover:bg-white/[0.07]"
-                >
-                  <span className="flex size-10 items-center justify-center rounded-xl bg-amber-300/10 text-amber-300">
-                    {c.icon}
-                  </span>
-                  <span>
-                    <span className="block font-medium text-white">
-                      {c.title}
-                    </span>
-                    <span className="mt-0.5 block text-sm break-words text-neutral-400 group-hover:text-neutral-300">
-                      {c.text}
-                    </span>
-                  </span>
-                </a>
-              </li>
-            ))}
-          </ul>
+    <footer id="contato" aria-labelledby="contato-titulo" className="mt-12 scroll-mt-24">
+      {/* Fale comigo */}
+      <div className="mx-auto max-w-7xl px-4 pb-16 sm:px-6">
+        <div className="reveal mb-8 max-w-2xl">
+          <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs text-neutral-300">
+            <Mail className="size-3.5 text-amber-300" aria-hidden />
+            Contato
+          </span>
+          <h2
+            id="contato-titulo"
+            className="mt-4 font-heading text-3xl leading-[1.1] font-semibold tracking-[-0.03em] text-white sm:text-[2.6rem]"
+          >
+            Fale comigo <span className="text-white/40">quando quiser.</span>
+          </h2>
+          <p className="mt-3 text-neutral-400">
+            Dúvidas, sugestões de recursos ou quer mostrar o perfil que você montou? Manda uma mensagem.
+          </p>
         </div>
 
-        <div className="my-8 h-px bg-white/10" />
+        <ul className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-4">
+          {CONTACTS.map((c, i) => (
+            <li key={c.title} className="reveal">
+              <a
+                href={c.href}
+                className="group relative flex h-full items-center gap-4 rounded-2xl border border-white/[0.07] bg-[#111111] p-5 transition hover:border-amber-300/25 hover:bg-[#141414]"
+              >
+                <GlowBorder delay={i * 2.4} duration={8} />
+                <span className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-amber-300/20 bg-amber-300/10 text-amber-300">
+                  {c.icon}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium text-white">{c.title}</span>
+                  <span className="mt-0.5 block text-sm break-words text-neutral-400 group-hover:text-neutral-300">
+                    {c.text}
+                  </span>
+                </span>
+                <ArrowUpRight
+                  className="size-4 shrink-0 text-neutral-500 transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-amber-300"
+                  aria-hidden
+                />
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
 
-        {/* Marca, navegação e redes */}
-        <div className="flex flex-col gap-8 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <Image
-              src="/logo.png"
-              alt={BRAND_NAME}
-              width={743}
-              height={158}
-              className="h-7 w-auto"
-            />
-          </div>
-
-          <nav aria-label="Rodapé">
-            <p className="mb-3 text-xs font-semibold tracking-wider text-neutral-500 uppercase">
-              Navegação
+      {/* Rodapé */}
+      <div className="border-t border-white/[0.07] bg-[#080808]">
+        <div className="mx-auto grid max-w-7xl grid-cols-2 gap-10 px-4 pt-14 pb-10 sm:px-6 md:grid-cols-[1.6fr_1fr_1fr_1fr]">
+          <div className="col-span-2 max-w-xs md:col-span-1">
+            <Image src="/logo.png" alt={BRAND_NAME} width={743} height={158} className="h-8 w-auto" />
+            <p className="mt-4 text-sm text-neutral-400">
+              Sua identidade online, do seu jeito: música, fundo, cosméticos, Discord ao vivo e todas as suas redes
+              num link só.
             </p>
-            <ul className="grid grid-cols-2 gap-x-8 gap-y-2 text-sm">
-              {NAV_LINKS.map((l) => (
-                <li key={l.href}>
-                  <a
-                    href={l.href}
-                    className="text-neutral-300 transition hover:text-white"
-                  >
-                    {l.label}
-                  </a>
-                </li>
-              ))}
-              <li>
-                <Link href="/privacidade" className="text-neutral-300 transition hover:text-white">
-                  Privacidade
-                </Link>
-              </li>
-              <li>
-                <Link href="/termos" className="text-neutral-300 transition hover:text-white">
-                  Termos de Uso
-                </Link>
-              </li>
-              <li>
-                <Link
-                  href="/login"
-                  className="text-neutral-300 transition hover:text-white"
-                >
-                  Login
-                </Link>
-              </li>
-            </ul>
-          </nav>
-
-          <div>
-            <p className="mb-3 text-xs font-semibold tracking-wider text-neutral-500 uppercase">
-              Redes
-            </p>
-            <div className="flex gap-2">
+            <div className="mt-5 flex gap-2">
               <a
                 href={`https://github.com/${GITHUB_USER}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label={`@${GITHUB_USER} no GitHub`}
-                className="flex size-10 items-center justify-center rounded-full border border-white/10 bg-white/[0.06] text-white transition hover:bg-white/10"
+                className="flex size-9 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-white transition hover:bg-white/10"
               >
-                <GitHubIcon className="size-[18px]" />
+                <GitHubIcon className="size-4" />
               </a>
               {DISCORD_INVITE && (
                 <a
@@ -156,25 +115,66 @@ export function Footer() {
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label="Servidor no Discord"
-                  className="flex size-10 items-center justify-center rounded-full border border-white/10 bg-white/[0.06] text-lg text-white transition hover:bg-white/10"
+                  className="flex size-9 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-white transition hover:bg-white/10"
                 >
                   <SocialIcon name="discord" />
                 </a>
               )}
             </div>
           </div>
+
+          <nav aria-label="Navegação">
+            <p className={columnTitle}>Navegação</p>
+            <ul className="space-y-2.5 text-sm">
+              {NAV_LINKS.map((l) => (
+                <li key={l.href}>
+                  <a href={l.href} className={linkClass}>
+                    {l.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+
+          <nav aria-label="Conta">
+            <p className={columnTitle}>Conta</p>
+            <ul className="space-y-2.5 text-sm">
+              <li>
+                <Link href="/login" className={linkClass}>
+                  Entrar
+                </Link>
+              </li>
+              <li>
+                <Link href="/login?criar=" className={linkClass}>
+                  Criar perfil
+                </Link>
+              </li>
+            </ul>
+          </nav>
+
+          <nav aria-label="Legal">
+            <p className={columnTitle}>Legal</p>
+            <ul className="space-y-2.5 text-sm">
+              <li>
+                <Link href="/privacidade" className={linkClass}>
+                  Privacidade
+                </Link>
+              </li>
+              <li>
+                <Link href="/termos" className={linkClass}>
+                  Termos de Uso
+                </Link>
+              </li>
+            </ul>
+          </nav>
         </div>
 
         {/* Linha final */}
-        <div className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-6 text-xs text-neutral-500">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 border-t border-white/[0.07] px-4 py-6 text-xs text-neutral-500 sm:px-6">
           <p>
-            © {new Date().getFullYear()} {BRAND_NAME} · projeto pessoal, livre
-            para uso não comercial.
+            © {new Date().getFullYear()} {BRAND_NAME} · projeto pessoal, livre para uso não comercial.
           </p>
-          <a
-            href="#"
-            className="flex items-center gap-1 transition hover:text-white"
-          >
+          <a href="#" className="flex items-center gap-1 transition hover:text-white">
             Voltar ao topo
             <ArrowUp className="size-3.5" aria-hidden />
           </a>

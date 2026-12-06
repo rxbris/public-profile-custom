@@ -4,7 +4,7 @@ import { DisplayName } from "@/components/public/DisplayName";
 import { LikeButton } from "@/components/public/LikeButton";
 import { ViewsCounter } from "@/components/public/ViewsCounter";
 import { PLATFORM_LABELS, SocialIcon } from "@/components/icons/SocialIcons";
-import { cardSurfaceStyle } from "@/lib/card-surface";
+import { cardSurfaceStyle, glassLayers } from "@/lib/card-surface";
 import type { PublicProfile } from "@/types";
 
 // ---------------------------------------------------------------------------
@@ -12,11 +12,16 @@ import type { PublicProfile } from "@/types";
 // ---------------------------------------------------------------------------
 
 export default function BioCard({ profile }: { profile: PublicProfile }) {
+  // Desfoque do card numa camada à parte: assim o vidro da caixa do Discord (dentro do card) desfoca o
+  // fundo de verdade. Ver glassLayers em src/lib/card-surface.ts. A entrada usa `backwards`, nunca
+  // `both`: uma animação de opacidade que continua "valendo" depois do fim também prende o desfoque.
+  const { box, glass } = glassLayers(cardSurfaceStyle(profile.cardSurface));
   return (
     <section
-      className="relative mx-auto w-[calc(100%-16px)] max-w-[668px] rounded-[27.5px] border border-white/10 p-[27.5px] pt-[64.5px] shadow-2xl motion-safe:animate-[card-in_0.45s_cubic-bezier(0.22,1,0.36,1)_both]"
-      style={cardSurfaceStyle(profile.cardSurface)}
+      className="relative isolate mx-auto w-[calc(100%-16px)] max-w-[668px] rounded-[27.5px] border border-white/10 p-[27.5px] pt-[64.5px] shadow-2xl motion-safe:animate-[card-in_0.45s_cubic-bezier(0.22,1,0.36,1)_backwards]"
+      style={box}
     >
+      <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 rounded-[inherit]" style={glass} />
       {/* Avatar com auréola */}
       <div className="absolute -top-[64.5px] left-1/2 -translate-x-1/2">
         <div className="relative">

@@ -101,6 +101,18 @@ export function cardSurfaceStyle({ opacity, blur, bgColor, nameColor, textColor 
   };
 }
 
+/**
+ * Separa o desfoque de vidro do resto do estilo de um bloco que tem OUTRO vidro dentro (o card com a
+ * caixa do Discord). Um elemento com backdrop-filter vira a "raiz do fundo" dos descendentes: o vidro
+ * de dentro só desfocaria o fundo liso do card, nunca o vídeo/imagem atrás (o desfoque da caixa do
+ * Discord parecia preso em 0). Com o desfoque numa camada irmã do conteúdo (`glass`, posicionada
+ * atrás com -z-10 dentro de um bloco `isolate`), o card deixa de ser raiz e o vidro interno funciona.
+ */
+export function glassLayers(style: CSSProperties): { box: CSSProperties; glass: CSSProperties } {
+  const { backdropFilter, WebkitBackdropFilter, ...box } = style;
+  return { box, glass: { backdropFilter, WebkitBackdropFilter } };
+}
+
 /** Tons do texto da caixa do Discord: principal, destaque, secundário e terciário. */
 const PRESENCE_TEXT_DEFAULT = [PRESENCE_TEXT_DEFAULT_HEX, "#e5e5e5", "#a3a3a3", "#737373"] as const;
 

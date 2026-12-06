@@ -29,6 +29,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/customize"
       <AdminUserMenu
         username={session.username}
         role={session.role}
+        premium={session.premium}
         avatarUrl={profile.avatarUrl ?? DEFAULT_AVATAR}
       />
 

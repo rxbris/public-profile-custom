@@ -7,12 +7,35 @@ generator client {
   provider = "prisma-client-js"
 }
 
-/// Privilégios, do menor para o maior. ULTRA é exclusivo do criador do site: nenhuma ação do
-/// painel consegue atribuí-lo; só o script `npm run user:grant-ultra` (uma única vez).
+/// Cargo = quem administra o site, do menor para o maior. Premium NÃO é cargo: é uma concessão
+/// (PremiumGrant), para que um pagamento cancelado nunca mexa no cargo de ninguém.
+///  - MODERATOR: equipe de confiança, só a conta Ultra nomeia ou remove (aba Admin).
+///  - ULTRA: exclusivo do criador do site. Nenhuma ação do painel o atribui; só o script
+///    `npm run user:grant-ultra` (uma única vez).
 enum Role {
   MEMBER
-  PREMIUM
+  MODERATOR
   ULTRA
+}
+
+/// De onde vem um Premium. Cada fonte é uma linha própria em PremiumGrant.
+enum PremiumSource {
+  MANUAL // dado pela conta Ultra na aba Admin
+  STRIPE_MONTHLY // assinatura mensal paga
+  STRIPE_LIFETIME // pagamento único (vitalício)
+}
+
+/// O que foi feito, para o log de auditoria. Novos valores podem ser adicionados; os antigos não
+/// devem ser renomeados (o histórico guarda o nome).
+enum AuditAction {
+  USER_CREATE
+  USER_DELETE
+  ROLE_CHANGE
+  PREMIUM_GRANT
+  PREMIUM_REVOKE
+  BAN
+  UNBAN
+  BADGES_CHANGE
 }
 
 model User {
@@ -40,14 +63,87 @@ model User {
   banExpiresAt DateTime?
   banReason    String?
 
+  // Cliente no Stripe (criado no primeiro checkout e reaproveitado depois).
+  stripeCustomerId String? @unique
+
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
   profile        Profile?
   challenges     AuthChallenge[]
   trustedDevices TrustedDevice[]
   likes          ProfileLike[]
+  premiumGrants  PremiumGrant[]  @relation("PremiumGrantUser")
+  grantedPremium PremiumGrant[]  @relation("PremiumGrantGrantedBy")
+  auditAsActor   AuditLog[]      @relation("AuditActor")
+  auditAsTarget  AuditLog[]      @relation("AuditTarget")
 
   @@index([role])
+}
+
+/// Um motivo para a conta ser Premium. A conta é Premium enquanto tiver pelo menos uma concessão
+/// ativa: revokedAt null e (expiresAt null ou no futuro). Ver src/lib/premium.ts.
+/// Cada fonte cuida só da própria linha: cancelar a assinatura encerra a linha STRIPE_MONTHLY e
+/// não toca no Premium manual nem no vitalício. Concessões nunca são apagadas, só encerradas.
+model PremiumGrant {
+  id     String        @id @default(uuid())
+  userId String
+  user   User          @relation("PremiumGrantUser", fields: [userId], references: [id], onDelete: Cascade)
+  source PremiumSource
+
+  // null = não expira (manual sem prazo, vitalício). Na assinatura mensal = fim do período pago:
+  // se um webhook de cancelamento se perder, o acesso ainda acaba sozinho nesta data.
+  expiresAt DateTime?
+  revokedAt DateTime?
+
+  // Concessão manual: quem deu e por quê (null nas pagas).
+  grantedById String?
+  grantedBy   User?   @relation("PremiumGrantGrantedBy", fields: [grantedById], references: [id], onDelete: SetNull)
+  reason      String?
+
+  // Concessões pagas: vínculo com o Stripe (único, para o mesmo pagamento nunca virar duas linhas).
+  stripeSubscriptionId    String? @unique
+  stripeCheckoutSessionId String? @unique
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, revokedAt])
+}
+
+/// Eventos de webhook do Stripe já processados. O Stripe reenvia eventos: o id único garante que
+/// cada um é aplicado uma única vez.
+model StripeEvent {
+  id          String   @id // id do evento no Stripe (evt_...)
+  type        String
+  processedAt DateTime @default(now())
+}
+
+/// Log de auditoria da equipe (Ultra e moderadores): só inserção, nenhuma ação altera ou apaga.
+/// Nome e cargo de quem fez e o nome do alvo são copiados no momento da ação: o registro continua
+/// legível mesmo se a conta mudar de nome ou for excluída depois.
+model AuditLog {
+  id String @id @default(uuid())
+
+  actorId       String?
+  actor         User?   @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  actorUsername String
+  actorRole     Role
+
+  action AuditAction
+
+  targetId       String?
+  target         User?   @relation("AuditTarget", fields: [targetId], references: [id], onDelete: SetNull)
+  targetUsername String?
+
+  // Por que (escrito por quem fez a ação) e detalhes do que mudou (ex.: { from, to }, duração).
+  reason  String?
+  details Json?
+
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([actorId, createdAt])
+  @@index([targetId, createdAt])
 }
 
 /// Para que serve um código de verificação enviado por e-mail.

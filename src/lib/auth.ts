@@ -6,7 +6,8 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/db";
 import { BCRYPT_COST } from "@/lib/password";
 import { DEFAULT_AVATAR } from "@/lib/media-rules";
-import { hasPrivilege, isBanActive, type Role } from "@/lib/roles";
+import { can, isBanActive, type Permission, type Role } from "@/lib/roles";
+import { activeGrantWhere, isPremium } from "@/lib/premium";
 import { jwtSecretKey } from "@/lib/secret";
 
 export { hashPassword } from "@/lib/password";
@@ -19,7 +20,15 @@ const AUDIENCE = "biolink-admin";
 /** userId é a identidade permanente; username pode mudar sem afetar privilégios ou banimentos. */
 /** `email` null = conta antiga sem e-mail: o painel obriga a cadastrar um antes de seguir. */
 /** `hasPassword` false = conta criada pelo Google que ainda não definiu senha. */
-export type SessionUser = { userId: string; username: string; role: Role; email: string | null; hasPassword: boolean };
+/** `premium` = Ultra ou com concessão Premium ativa (src/lib/premium.ts), relido a cada requisição. */
+export type SessionUser = {
+  userId: string;
+  username: string;
+  role: Role;
+  premium: boolean;
+  email: string | null;
+  hasPassword: boolean;
+};
 export type TokenClaims = { userId: string; tokenVersion: number };
 
 export class UnauthorizedError extends Error {
@@ -107,6 +116,8 @@ export const verifySession = cache(async (): Promise<SessionUser | null> => {
       role: true,
       bannedAt: true,
       banExpiresAt: true,
+      // Uma concessão ativa basta para ser Premium: take 1.
+      premiumGrants: { where: activeGrantWhere(), select: { id: true }, take: 1 },
     },
   });
   if (!user || user.tokenVersion !== claims.tokenVersion) return null;
@@ -116,6 +127,7 @@ export const verifySession = cache(async (): Promise<SessionUser | null> => {
     userId: user.id,
     username: user.username,
     role: user.role,
+    premium: isPremium(user.role, user.premiumGrants.length > 0),
     email: user.email,
     hasPassword: user.passwordHash !== null,
   };
@@ -128,11 +140,14 @@ export async function requireAuth(): Promise<SessionUser> {
   return session;
 }
 
-/** Exige um privilégio mínimo (hoje só "ULTRA", na aba Admin) e e-mail confirmado na conta. */
-export async function requireRole(required: Role): Promise<SessionUser> {
+/**
+ * Exige uma permissão da equipe (tabela PERMISSIONS em src/lib/roles.ts) e e-mail confirmado.
+ * O cargo vem do banco a cada requisição: remover um moderador vale na hora, sem esperar o token.
+ */
+export async function requirePermission(permission: Permission): Promise<SessionUser> {
   const session = await requireAuth();
   if (!session.email) throw new EmailRequiredError();
-  if (!hasPrivilege(session.role, required)) throw new ForbiddenError();
+  if (!can(session.role, permission)) throw new ForbiddenError();
   return session;
 }
 

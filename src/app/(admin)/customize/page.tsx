@@ -5,7 +5,9 @@ import { storageMode } from "@/lib/storage";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
 import { AdminWorkspace } from "@/components/admin/AdminWorkspace";
 import { AddEmailGate } from "@/components/admin/AccountEmail";
-import { isBanActive } from "@/lib/roles";
+import { can, isBanActive } from "@/lib/roles";
+import { activeGrantWhere, isPremium } from "@/lib/premium";
+import { queryAuditLog } from "@/lib/audit";
 import { BACKGROUND_EFFECT_DEFAULT, isBackgroundEffect } from "@/lib/background-effects";
 import { sanitizeBadges } from "@/lib/badges";
 import {
@@ -27,15 +29,18 @@ export default async function AdminPage() {
   // Conta antiga sem e-mail: nada do painel aparece até cadastrar e confirmar um.
   if (!session.email) return <AddEmailGate username={session.username} />;
 
-  // Lista de contas: só é consultada (e só chega ao navegador) para o privilégio Ultra.
-  const isUltra = session.role === "ULTRA";
-  const users = isUltra ? await listUsersForAdmin() : [];
+  // Lista de contas e log de auditoria: só são consultados (e só chegam ao navegador) para a equipe.
+  const staff = can(session.role, "users.view");
+  const [users, audit] = await Promise.all([
+    staff ? listUsersForAdmin() : [],
+    can(session.role, "audit.view") ? queryAuditLog({}) : null,
+  ]);
 
   return (
     <>
       <AdminSidebar
         username={session.username}
-        isUltra={isUltra}
+        role={session.role}
         views={profile.viewsCount}
         links={profile.socialLinks}
         tracks={profile.tracks}
@@ -46,11 +51,12 @@ export default async function AdminPage() {
       <AdminWorkspace
         username={session.username}
         role={session.role}
-        isUltra={isUltra}
+        premium={session.premium}
         users={users}
+        audit={audit}
         storageEnabled={storageMode() !== "disabled"}
         badges={sanitizeBadges(profile.badges)}
-        nextNameChangeAt={nextNameChangeAt(session.role, profile.displayNameChangedAt)?.toISOString() ?? null}
+        nextNameChangeAt={nextNameChangeAt(session.premium, profile.displayNameChangedAt)?.toISOString() ?? null}
         welcome={{
           displayName: profile.displayName,
           avatarUrl: profile.avatarUrl ?? DEFAULT_AVATAR,
@@ -113,15 +119,23 @@ async function listUsersForAdmin(): Promise<AdminUserRow[]> {
       banExpiresAt: true,
       banReason: true,
       profile: { select: { avatarUrl: true, badges: true } },
+      premiumGrants: {
+        where: activeGrantWhere(now),
+        select: { source: true, expiresAt: true, reason: true },
+      },
     },
   });
   return rows.map((u) => {
     const banned = isBanActive(u, now);
+    const manual = u.premiumGrants.find((g) => g.source === "MANUAL");
     return {
       id: u.id,
       username: u.username,
       avatarUrl: u.profile?.avatarUrl ?? DEFAULT_AVATAR,
       role: u.role,
+      premium: isPremium(u.role, u.premiumGrants.length > 0),
+      premiumSources: [...new Set(u.premiumGrants.map((g) => g.source))],
+      manualPremium: manual ? { expiresAt: manual.expiresAt?.toISOString() ?? null, reason: manual.reason } : null,
       createdAt: u.createdAt.toISOString(),
       banned,
       banExpiresAt: banned ? (u.banExpiresAt?.toISOString() ?? null) : null,

@@ -13,6 +13,7 @@ import { eyebrowClass, panelClass } from "./ui";
 type Props = {
   username: string;
   role: Role;
+  premium: boolean;
   displayName: string;
   avatarUrl: string;
   hasHalo: boolean;
@@ -30,7 +31,7 @@ function greeting(): string {
 }
 
 /** Cartão de boas-vindas do painel: quem está logado, o link público e números rápidos. */
-export function WelcomePanel({ username, role, displayName, avatarUrl, hasHalo, views, links, tracks }: Props) {
+export function WelcomePanel({ username, role, premium, displayName, avatarUrl, hasHalo, views, links, tracks }: Props) {
   const { copied, copy } = useCopyToClipboard();
   // Domínio real em que o site está (não um "mypfp.me" fixo).
   const host = useSiteHost();
@@ -75,7 +76,7 @@ export function WelcomePanel({ username, role, displayName, avatarUrl, hasHalo, 
             <h1 className="truncate font-heading text-4xl font-semibold text-white sm:text-5xl">
               {displayName || username}
             </h1>
-            <RoleBadge role={role} />
+            <RoleBadge role={role} premium={premium} />
           </div>
 
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2 md:justify-start">

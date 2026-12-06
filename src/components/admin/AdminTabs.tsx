@@ -1,21 +1,31 @@
 "use client";
 
 import { useCallback, useSyncExternalStore, type ReactNode } from "react";
-import { ImageIcon, LayoutGrid, Link2, ShieldCheck, UserRound } from "lucide-react";
+import { Gem, History, ImageIcon, LayoutGrid, Link2, ShieldCheck, UserRound } from "lucide-react";
+import { can, type Permission, type Role } from "@/lib/roles";
 
 /**
- * Abas do painel: cada uma mostra só a sua seção. `ultraOnly` só aparece para o privilégio Ultra
- * (o conteúdo nem é renderizado para os outros, e as ações conferem o privilégio no servidor).
+ * Abas do painel: cada uma mostra só a sua seção. Abas com `permission` só aparecem para quem tem
+ * essa permissão (o conteúdo nem é renderizado para os outros, e as ações conferem no servidor).
  */
 export const ADMIN_SECTIONS = [
-  { id: "admin", label: "Admin", icon: ShieldCheck, ultraOnly: true },
+  { id: "admin", label: "Admin", icon: ShieldCheck, permission: "users.view" },
+  { id: "auditoria", label: "Auditoria", icon: History, permission: "audit.view" },
   { id: "inicio", label: "Visão geral", icon: LayoutGrid },
   { id: "midia", label: "Mídia", icon: ImageIcon },
   { id: "identidade", label: "Identidade", icon: UserRound },
   { id: "redes", label: "Redes", icon: Link2 },
+  { id: "premium", label: "Premium", icon: Gem },
 ] as const;
 
 export type SectionId = (typeof ADMIN_SECTIONS)[number]["id"];
+
+/** A aba aparece para este cargo? */
+export function canSeeSection(id: SectionId, role: Role): boolean {
+  const section = ADMIN_SECTIONS.find((s) => s.id === id);
+  const permission = section && "permission" in section ? (section.permission as Permission) : null;
+  return permission === null || can(role, permission);
+}
 
 const DEFAULT: SectionId = "inicio";
 const EVENT = "admin-tab-change";

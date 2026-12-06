@@ -1,16 +1,16 @@
 "use client";
 
-import { useState, useTransition, type FormEvent } from "react";
+import { useEffect, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { AtSign, CalendarClock, Eye, Loader2, Save } from "lucide-react";
+import { AtSign, CalendarClock, Eye } from "lucide-react";
 import { updateProfile } from "@/actions/admin";
-import { NoticeLine, Switch } from "@/components/admin/AdminControls";
+import { Switch } from "@/components/admin/AdminControls";
 import { cn, formatNumber } from "@/lib/utils";
-import { cardClass, inputBase, inputErr, inputOk, panelClass, primaryButton, type Notice } from "./ui";
+import { cardClass, inputBase, inputErr, inputOk, panelClass, type Notice } from "./ui";
+import { SaveBar } from "./CardAppearance";
 import { SectionHeading } from "./SectionHeading";
 import { DisplayName } from "@/components/public/DisplayName";
 import type { BadgeId } from "@/lib/badges";
-import type { Role } from "@/lib/roles";
 import {
   DISPLAY_NAME_EFFECTS,
   DISPLAY_NAME_EFFECT_INFO,
@@ -49,14 +49,15 @@ const formatDate = (iso: string) =>
 export default function ProfileEditor({
   profile,
   username,
-  role,
+  premium,
   badges,
   nextNameChangeAt,
 }: {
   profile: ProfileFields;
   /** @usuário da conta: login, endereço /<usuário> e título da aba. Não muda com o nome de exibição. */
   username: string;
-  role: Role;
+  /** Premium (ou Ultra): troca o nome de exibição sem esperar. */
+  premium: boolean;
   badges: BadgeId[];
   /** ISO de quando a próxima troca do nome fica liberada (Membros); null = pode trocar agora. */
   nextNameChangeAt: string | null;
@@ -74,10 +75,34 @@ export default function ProfileEditor({
   const [errors, setErrors] = useState<Record<string, string[]>>({});
   const [notice, setNotice] = useState<Notice>(null);
 
-  const set = <K extends keyof ProfileFields>(key: K, value: ProfileFields[K]) => setForm((f) => ({ ...f, [key]: value }));
+  const set = <K extends keyof ProfileFields>(key: K, value: ProfileFields[K]) => {
+    if (notice) setNotice(null);
+    setForm((f) => ({ ...f, [key]: value }));
+  };
+  // Mesma barra flutuante da aba Mídia: aparece com qualquer mudança e salva tudo de uma vez.
+  const dirty = !sameFields(form, base);
 
-  const saveProfile = (e: FormEvent) => {
-    e.preventDefault();
+  // A mensagem "salvo" some sozinha; sair da página com edições pendentes pede confirmação.
+  useEffect(() => {
+    if (notice?.kind !== "ok") return;
+    const t = setTimeout(() => setNotice(null), 2200);
+    return () => clearTimeout(t);
+  }, [notice]);
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty]);
+
+  const discard = () => {
+    setForm({ ...base, viewsCount: form.viewsCount });
+    setErrors({});
+    setNotice(null);
+  };
+
+  const saveProfile = (e?: FormEvent) => {
+    e?.preventDefault();
     setNotice(null);
     if (form.manualMode && !form.manualStatusText.trim()) {
       setErrors({ manualStatusText: ["Informe o texto da atividade manual."] });
@@ -98,7 +123,7 @@ export default function ProfileEditor({
         manualStatusText: form.manualStatusText,
       });
       setErrors(res.ok ? {} : (res.fieldErrors ?? {}));
-      setNotice(res.ok ? { kind: "ok", text: res.message ?? "Salvo." } : { kind: "error", text: res.error });
+      setNotice(res.ok ? { kind: "ok", text: "Alterações salvas." } : { kind: "error", text: res.error });
       // Salvo: o que foi enviado vira a base, e a versão sanitizada do servidor substitui o rascunho.
       if (res.ok) {
         setBase(form);
@@ -153,9 +178,9 @@ export default function ProfileEditor({
           <p className="flex gap-2">
             <CalendarClock className="mt-0.5 size-3.5 shrink-0 text-neutral-500" aria-hidden />
             <span>
-              {hasNameChangeCooldown(role)
+              {hasNameChangeCooldown(premium)
                 ? `Membros podem trocar o nome de exibição a cada ${NAME_CHANGE_COOLDOWN_DAYS} dias.`
-                : "Com o seu privilégio, você pode trocar o nome de exibição quando quiser."}
+                : "Com o Premium, você pode trocar o nome de exibição quando quiser."}
               {nameLocked && (
                 <strong className="font-medium text-amber-200"> Próxima troca liberada em {formatDate(nextNameChangeAt!)}.</strong>
               )}
@@ -321,14 +346,14 @@ export default function ProfileEditor({
           </fieldset>
         </div>
 
-        <div className="flex flex-col-reverse items-stretch justify-between gap-3 border-t border-white/10 pt-6 sm:flex-row sm:items-center lg:col-span-2">
-          <div className="min-h-5">{notice && <NoticeLine notice={notice} />}</div>
-          <button type="submit" disabled={pending} className={primaryButton}>
-            {pending ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
-            Salvar perfil
-          </button>
-        </div>
       </form>
+      <SaveBar
+        section="identidade"
+        state={pending ? "saving" : dirty ? "dirty" : notice ? notice.kind : null}
+        message={notice?.text}
+        onSave={() => saveProfile()}
+        onDiscard={discard}
+      />
       </section>
     </>
   );

@@ -1,28 +1,47 @@
-import { Crown, Gem, User } from "lucide-react";
+import { Crown, Gem, ShieldHalf, User } from "lucide-react";
 import { ROLE_LABELS, type Role } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 
 const STYLES: Record<Role, string> = {
   ULTRA: "border-fuchsia-300/30 bg-fuchsia-300/10 text-fuchsia-200",
-  PREMIUM: "border-amber-300/30 bg-amber-300/10 text-amber-200",
+  MODERATOR: "border-sky-300/30 bg-sky-300/10 text-sky-200",
   MEMBER: "border-white/10 bg-white/[0.05] text-neutral-300",
 };
+const PREMIUM_STYLE = "border-amber-300/30 bg-amber-300/10 text-amber-200";
 
-const ICONS = { ULTRA: Crown, PREMIUM: Gem, MEMBER: User } as const;
+const ICONS = { ULTRA: Crown, MODERATOR: ShieldHalf, MEMBER: User } as const;
 
-/** Selo do privilégio (Ultra / Premium / Membro). */
-export function RoleBadge({ role, className }: { role: Role; className?: string }) {
+const chip = "inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium";
+
+/**
+ * Selos de cargo e de Premium. A equipe (Ultra e moderador) já inclui o Premium e mostra só o cargo;
+ * um membro Premium mostra só "Premium"; os demais, "Membro".
+ */
+export function RoleBadge({
+  role,
+  premium = false,
+  className,
+}: {
+  role: Role;
+  premium?: boolean;
+  className?: string;
+}) {
+  const memberPremium = role === "MEMBER" && premium;
   const Icon = ICONS[role];
   return (
-    <span
-      className={cn(
-        "inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium",
-        STYLES[role],
-        className,
+    <>
+      {!memberPremium && (
+        <span className={cn(chip, STYLES[role], className)}>
+          <Icon className="size-3" aria-hidden />
+          {ROLE_LABELS[role]}
+        </span>
       )}
-    >
-      <Icon className="size-3" aria-hidden />
-      {ROLE_LABELS[role]}
-    </span>
+      {memberPremium && (
+        <span className={cn(chip, PREMIUM_STYLE, className)}>
+          <Gem className="size-3" aria-hidden />
+          Premium
+        </span>
+      )}
+    </>
   );
 }

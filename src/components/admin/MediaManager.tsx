@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useOptimistic, useRef, useState, useTransition, type ReactNode, type RefObject } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
   Check,
   ChevronDown,
@@ -13,13 +12,12 @@ import {
   Music,
   Music2,
   Pencil,
-  Save,
   Trash,
   Trash2,
   Upload,
   X,
 } from "lucide-react";
-import { addTrack, deleteTrack, removeMedia, removeTrackCover, updateProfile, updateTrack } from "@/actions/admin";
+import { discardStagedUpload, saveMediaChanges, saveTracks } from "@/actions/admin";
 import { MB, acceptFor, maxBytesFor, mimeOfFile } from "@/lib/media-rules";
 import { cn, formatTime } from "@/lib/utils";
 import { CURSOR_DISPLAY_PX, CustomCursor } from "@/components/public/CustomCursor";
@@ -33,7 +31,7 @@ import {
   type BackgroundEffect as BackgroundEffectId,
 } from "@/lib/background-effects";
 import type { CardSurface, PresenceSurface } from "@/lib/card-surface";
-import { MAX_TRACKS, type AdminTrack, type BackgroundKind, type UploadKind } from "@/types";
+import { MAX_TRACKS, type ActionResult, type AdminTrack, type BackgroundKind, type UploadKind } from "@/types";
 
 type Media = {
   backgroundType: BackgroundKind;
@@ -116,12 +114,16 @@ async function optimizeImageUpload(file: File, maxDim: number): Promise<File> {
 }
 
 /** Fluxo seguro: sign (servidor valida tipo/tamanho) -> PUT direto com progresso -> commit (servidor valida magic bytes). */
+/** Resposta do commit com `stage: true`: a mídia ainda não está no perfil (só entra ao salvar). */
+export type StagedUpload = { url: string; key: string; token: string; backgroundType: BackgroundKind | null };
+
 async function uploadFile(
   kind: UploadKind,
   file: File,
   onProgress: (pct: number) => void,
   trackId?: string,
-): Promise<void> {
+  stage = false,
+): Promise<StagedUpload | null> {
   const signRes = await fetch("/api/upload", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -149,23 +151,25 @@ async function uploadFile(
   const commitRes = await fetch("/api/upload", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action: "commit", kind, key: sign.key, token: sign.token, trackId }),
+    body: JSON.stringify({ action: "commit", kind, key: sign.key, token: sign.token, trackId, stage }),
   });
   if (!commitRes.ok) {
     const body = (await commitRes.json().catch(() => ({}))) as { error?: string };
     throw new Error(body.error ?? "Arquivo rejeitado.");
   }
+  return stage ? ((await commitRes.json()) as StagedUpload) : null;
 }
 
 /**
  * Estado de upload por "slot": o tipo de mídia do perfil (ex.: "avatar") ou, para faixas,
  * "audio:<trackId>" / "audioCover:<trackId>" — assim cada música tem progresso e aviso próprios.
  */
-function useUploader(onDone: () => void) {
+function useUploader(onDone: (slot: string, staged: StagedUpload | null) => void) {
   const [progress, setProgress] = useState<Record<string, number | undefined>>({});
   const [notice, setNotice] = useState<Record<string, Notice>>({});
 
-  const upload = async (slot: string, kind: UploadKind, original: File, trackId?: string) => {
+  /** `stage`: só prepara (fundo/avatar/cursor da aba Mídia); a mídia entra no perfil ao salvar. */
+  const upload = async (slot: string, kind: UploadKind, original: File, trackId?: string, stage = false) => {
     setNotice((n) => ({ ...n, [slot]: null }));
     const file =
       kind === "cursor"
@@ -179,9 +183,9 @@ function useUploader(onDone: () => void) {
     }
     setProgress((p) => ({ ...p, [slot]: 0 }));
     try {
-      await uploadFile(kind, file, (pct) => setProgress((p) => ({ ...p, [slot]: pct })), trackId);
-      setNotice((n) => ({ ...n, [slot]: { kind: "ok", text: "Enviado." } }));
-      onDone();
+      const staged = await uploadFile(kind, file, (pct) => setProgress((p) => ({ ...p, [slot]: pct })), trackId, stage);
+      setNotice((n) => ({ ...n, [slot]: { kind: "ok", text: stage ? "Pronto. Salve para aplicar." : "Enviado." } }));
+      onDone(slot, staged);
     } catch (err) {
       setNotice((n) => ({ ...n, [slot]: { kind: "error", text: err instanceof Error ? err.message : "Erro no upload." } }));
     } finally {
@@ -193,7 +197,91 @@ function useUploader(onDone: () => void) {
 }
 
 type Uploader = ReturnType<typeof useUploader>;
-type ProfileMediaKind = "background" | "avatar" | "cursor";
+const PROFILE_MEDIA_KINDS = ["background", "avatar", "cursor"] as const;
+type ProfileMediaKind = (typeof PROFILE_MEDIA_KINDS)[number];
+const isProfileMediaKind = (v: string): v is ProfileMediaKind => (PROFILE_MEDIA_KINDS as readonly string[]).includes(v);
+const MEDIA_URL_FIELD = {
+  background: "backgroundUrl",
+  avatar: "avatarUrl",
+  cursor: "customCursorUrl",
+} as const satisfies Record<ProfileMediaKind, keyof Media>;
+
+/**
+ * Rascunho da aba Mídia. Mídia: ausente = sem mudança; null = remover; StagedUpload = trocar pelo arquivo
+ * preparado. Auréola e efeito: ausente = sem mudança.
+ */
+type MediaDraft = Partial<Record<ProfileMediaKind, StagedUpload | null>> & {
+  hasHaloEffect?: boolean;
+  backgroundEffect?: BackgroundEffectId;
+};
+
+/** O que a aba mostra: o que está salvo com o rascunho por cima. */
+function applyDraft(media: Media, draft: MediaDraft): Media {
+  const view = { ...media };
+  for (const kind of PROFILE_MEDIA_KINDS) {
+    const change = draft[kind];
+    if (change === undefined) continue;
+    view[MEDIA_URL_FIELD[kind]] = change?.url ?? null;
+    if (kind === "background" && change?.backgroundType) view.backgroundType = change.backgroundType;
+  }
+  if (draft.hasHaloEffect !== undefined) view.hasHaloEffect = draft.hasHaloEffect;
+  if (draft.backgroundEffect !== undefined) view.backgroundEffect = draft.backgroundEffect;
+  return view;
+}
+
+/** Só o que difere do salvo, no formato de saveMediaChanges (voltar ao valor salvo não conta). */
+function draftChanges(media: Media, draft: MediaDraft) {
+  const out: Partial<Record<ProfileMediaKind, { key: string; token: string } | null>> & {
+    hasHaloEffect?: boolean;
+    backgroundEffect?: BackgroundEffectId;
+  } = {};
+  for (const kind of PROFILE_MEDIA_KINDS) {
+    const change = draft[kind];
+    if (change === undefined) continue;
+    if (change === null) {
+      if (media[MEDIA_URL_FIELD[kind]]) out[kind] = null;
+    } else out[kind] = { key: change.key, token: change.token };
+  }
+  if (draft.hasHaloEffect !== undefined && draft.hasHaloEffect !== media.hasHaloEffect) out.hasHaloEffect = draft.hasHaloEffect;
+  if (draft.backgroundEffect !== undefined && draft.backgroundEffect !== media.backgroundEffect) {
+    out.backgroundEffect = draft.backgroundEffect;
+  }
+  return out;
+}
+
+/** Tudo que a aba prepara antes de salvar (mídias do perfil e arquivos das músicas). */
+type StageKind = ProfileMediaKind | "audio" | "audioCover";
+
+/**
+ * Música no rascunho do gerenciador de áudio. `key` = id da faixa salva ou "new-N" para uma nova.
+ * `audio`/`cover`: arquivo preparado que troca o salvo; cover null = remover a capa salva.
+ */
+type TrackDraft = {
+  key: string;
+  id: string | null;
+  title: string;
+  artist: string;
+  audioUrl: string | null;
+  coverUrl: string | null;
+  audio?: StagedUpload;
+  cover?: StagedUpload | null;
+};
+
+const trackFromServer = (t: AdminTrack): TrackDraft => ({ key: t.id, ...t });
+
+/** Mesma playlist que a salva (ordem, textos e nenhum arquivo trocado)? */
+const sameTracks = (a: TrackDraft[], b: TrackDraft[]) =>
+  a.length === b.length &&
+  a.every((x, i) => {
+    const y = b[i];
+    return (
+      x.id === y.id &&
+      x.title.trim() === y.title.trim() &&
+      x.artist.trim() === y.artist.trim() &&
+      x.audio === undefined &&
+      x.cover === undefined
+    );
+  });
 
 /** Extensão do arquivo a partir da URL pública (ex.: ".MP4"), para o selo do tile. */
 function extensionOf(url: string | null): string | null {
@@ -217,32 +305,142 @@ export default function MediaManager({
   presenceSurface: PresenceSurface;
   storageEnabled: boolean;
 }) {
-  const router = useRouter();
-  const [pending, startTransition] = useTransition();
-  const uploader = useUploader(() => router.refresh());
+  // Rascunho da aba: nada aqui vai para o perfil até "Salvar" na barra flutuante (com o card e o Discord).
+  const [draft, setDraft] = useState<MediaDraft>({});
+  // Todo arquivo preparado nesta edição. Ao salvar ou redefinir, os que não ficaram no perfil saem do
+  // armazenamento (trocou o fundo duas vezes antes de salvar: o primeiro arquivo é apagado).
+  const [stagedFiles, setStagedFiles] = useState<{ kind: StageKind; key: string; token: string }[]>([]);
+  const trackStaged = (kind: StageKind, staged: StagedUpload) =>
+    setStagedFiles((list) => [...list, { kind, key: staged.key, token: staged.token }]);
+
+  const stageMedia = (kind: ProfileMediaKind, staged: StagedUpload) => {
+    setDraft((d) => ({ ...d, [kind]: staged }));
+    trackStaged(kind, staged);
+  };
+
+  // Playlist e "embaralhar": também rascunho. `afterSave` guarda o que o último "Salvar" devolveu até
+  // o servidor mandar a versão nova (router.refresh); um rascunho nunca é apagado por essa atualização.
+  const [afterSave, setAfterSave] = useState<{ source: AdminTrack[]; tracks: AdminTrack[]; shuffle: boolean } | null>(null);
+  const fresh = afterSave?.source === tracks ? afterSave : null;
+  const savedTracks = (fresh?.tracks ?? tracks).map(trackFromServer);
+  const savedShuffle = fresh?.shuffle ?? shuffleTracks;
+  const [trackDraft, setTrackDraft] = useState<TrackDraft[] | null>(null);
+  const [shuffleDraft, setShuffleDraft] = useState<boolean | null>(null);
+  const viewTracks = trackDraft ?? savedTracks;
+  const viewShuffle = shuffleDraft ?? savedShuffle;
+  const tracksDirty = (trackDraft !== null && !sameTracks(trackDraft, savedTracks)) || viewShuffle !== savedShuffle;
+  const newTrackSeq = useRef(0);
+
+  const editTracks = (fn: (list: TrackDraft[]) => TrackDraft[]) => setTrackDraft((d) => fn(d ?? savedTracks));
+  const patchTrack = (key: string, data: Partial<TrackDraft>) =>
+    editTracks((list) => list.map((t) => (t.key === key ? { ...t, ...data } : t)));
+  const audioEditor: AudioEditor = {
+    tracks: viewTracks,
+    shuffle: viewShuffle,
+    setShuffle: setShuffleDraft,
+    add: (staged, title) => {
+      trackStaged("audio", staged);
+      const key = `new-${++newTrackSeq.current}`;
+      editTracks((list) => [
+        ...list,
+        { key, id: null, title, artist: "", audioUrl: staged.url, coverUrl: null, audio: staged },
+      ]);
+      return key;
+    },
+    patch: patchTrack,
+    remove: (key) => editTracks((list) => list.filter((t) => t.key !== key)),
+    removeCover: (key) => {
+      const saved = savedTracks.find((t) => t.key === key);
+      // Capa salva: marca para remover. Só uma capa preparada: volta a não ter mudança.
+      patchTrack(key, saved?.coverUrl ? { cover: null, coverUrl: null } : { cover: undefined, coverUrl: null });
+    },
+  };
+
+  /** Apaga os arquivos preparados que não estão em `keep` (chaves que agora fazem parte do perfil). */
+  const dropStagedFiles = (keep: Set<string>) => {
+    for (const f of stagedFiles) {
+      if (!keep.has(f.key)) void discardStagedUpload(f.kind, { key: f.key, token: f.token });
+    }
+    setStagedFiles([]);
+  };
+
+  // Slots: "background"/"avatar"/"cursor" ou "audio:<key>"/"audioCover:<key>" (arquivo de uma música).
+  const uploader = useUploader((slot, staged) => {
+    if (!staged) return;
+    if (isProfileMediaKind(slot)) return stageMedia(slot, staged);
+    const [kind, key] = slot.split(":");
+    if (kind === "audio") {
+      trackStaged("audio", staged);
+      patchTrack(key, { audio: staged, audioUrl: staged.url });
+    } else if (kind === "audioCover") {
+      trackStaged("audioCover", staged);
+      patchTrack(key, { cover: staged, coverUrl: staged.url });
+    }
+  });
   const { progress, notice, setNotice, upload } = uploader;
-  // Otimista: mostra o novo valor na hora e volta a seguir o servidor (props) quando a action termina —
-  // inclusive se o valor mudar em outra aba e chegar por router.refresh().
-  const [halo, setOptimisticHalo] = useOptimistic(media.hasHaloEffect);
   const [audioOpen, setAudioOpen] = useState(false);
   const [backgroundOpen, setBackgroundOpen] = useState(false);
+  const view = applyDraft(media, draft);
   const effectBadge =
-    media.backgroundEffect !== "none" ? BACKGROUND_EFFECT_INFO[media.backgroundEffect].label.toUpperCase() : null;
+    view.backgroundEffect !== "none" ? BACKGROUND_EFFECT_INFO[view.backgroundEffect].label.toUpperCase() : null;
 
-  const remove = (kind: ProfileMediaKind) =>
-    startTransition(async () => {
-      const res = await removeMedia(kind);
-      setNotice((n) => ({ ...n, [kind]: res.ok ? { kind: "ok", text: "Removido." } : { kind: "error", text: res.error } }));
-      if (res.ok) router.refresh();
+  const remove = (kind: ProfileMediaKind) => {
+    setNotice((n) => ({ ...n, [kind]: null }));
+    setDraft((d) => {
+      // Nada salvo nesse campo: remover só desfaz o arquivo preparado.
+      if (!media[MEDIA_URL_FIELD[kind]]) {
+        const next = { ...d };
+        delete next[kind];
+        return next;
+      }
+      return { ...d, [kind]: null };
     });
+  };
 
-  const toggleHalo = (value: boolean) => {
-    startTransition(async () => {
-      setOptimisticHalo(value);
-      const res = await updateProfile({ hasHaloEffect: value });
-      if (!res.ok) setNotice((n) => ({ ...n, avatar: { kind: "error", text: res.error } }));
-      else router.refresh();
-    });
+  const mediaChanges = draftChanges(media, draft);
+  const mediaDirty = Object.keys(mediaChanges).length > 0;
+  const mediaEditor = {
+    dirty: mediaDirty || tracksDirty,
+    save: async (): Promise<ActionResult> => {
+      const keep = new Set<string>();
+      if (mediaDirty) {
+        const res = await saveMediaChanges(mediaChanges);
+        if (!res.ok) return res;
+        for (const k of PROFILE_MEDIA_KINDS) if (draft[k]) keep.add(draft[k].key);
+        setDraft({});
+      }
+      if (tracksDirty) {
+        const res = await saveTracks({
+          tracks: viewTracks.map((t) => ({
+            id: t.id,
+            title: t.title,
+            artist: t.artist,
+            ...(t.audio && { audio: { key: t.audio.key, token: t.audio.token } }),
+            ...(t.cover !== undefined && { cover: t.cover && { key: t.cover.key, token: t.cover.token } }),
+          })),
+          shuffleTracks: viewShuffle,
+        });
+        // A mídia acima já foi salva: os arquivos dela ficam (o servidor nunca apaga um arquivo em uso).
+        if (!res.ok) return res;
+        for (const t of viewTracks) {
+          if (t.audio) keep.add(t.audio.key);
+          if (t.cover) keep.add(t.cover.key);
+        }
+        setAfterSave({ source: tracks, tracks: res.data ?? [], shuffle: viewShuffle });
+        setTrackDraft(null);
+        setShuffleDraft(null);
+      }
+      dropStagedFiles(keep);
+      setNotice({});
+      return { ok: true };
+    },
+    discard: () => {
+      dropStagedFiles(new Set());
+      setDraft({});
+      setTrackDraft(null);
+      setShuffleDraft(null);
+      setNotice({});
+    },
   };
 
   const tileProps = (kind: ProfileMediaKind, url: string | null) => ({
@@ -250,14 +448,14 @@ export default function MediaManager({
     badge: extensionOf(url),
     progress: progress[kind],
     notice: notice[kind] ?? null,
-    onFile: (f: File) => void upload(kind, kind, f),
+    onFile: (f: File) => void upload(kind, kind, f, undefined, true),
     onRemove: url ? () => remove(kind) : undefined,
-    disabled: !storageEnabled || pending,
+    disabled: !storageEnabled,
   });
 
-  const withFile = tracks.filter((t) => t.audioUrl).length;
+  const withFile = viewTracks.filter((t) => t.audioUrl).length;
   // Faixa sem arquivo (upload interrompido): não aparece na bio, então não conta como áudio.
-  const pendingTracks = tracks.length - withFile;
+  const pendingTracks = viewTracks.length - withFile;
   const audioBadge = [
     withFile > 0 && `${withFile} ${withFile === 1 ? "ÁUDIO" : "ÁUDIOS"}`,
     pendingTracks > 0 && `${pendingTracks} ${pendingTracks === 1 ? "PENDENTE" : "PENDENTES"}`,
@@ -277,37 +475,42 @@ export default function MediaManager({
       <div className="grid grid-cols-1 gap-x-5 gap-y-6 sm:grid-cols-2 xl:grid-cols-4">
         {/* 1. Plano de fundo: o clique abre o pop-up (trocar, remover e efeitos de fundo) */}
         <MediaTile
-          {...tileProps("background", media.backgroundUrl)}
+          {...tileProps("background", view.backgroundUrl)}
           onRemove={undefined}
           onOpen={() => setBackgroundOpen(true)}
-          badge={[extensionOf(media.backgroundUrl), effectBadge].filter(Boolean).join(" · ") || null}
+          badge={[extensionOf(view.backgroundUrl), effectBadge].filter(Boolean).join(" · ") || null}
           title="Plano de fundo"
           hint={BACKGROUND_HINT}
         >
-          {media.backgroundUrl &&
-            (media.backgroundType === "VIDEO" ? (
-              <video src={media.backgroundUrl} muted playsInline preload="metadata" className="size-full object-cover" />
+          {view.backgroundUrl &&
+            (view.backgroundType === "VIDEO" ? (
+              <video key={view.backgroundUrl} src={view.backgroundUrl} muted playsInline preload="metadata" className="size-full object-cover" />
             ) : (
               // eslint-disable-next-line @next/next/no-img-element -- preview de mídia do usuário
-              <img src={media.backgroundUrl} alt="Plano de fundo atual" decoding="async" className="size-full object-cover" />
+              <img src={view.backgroundUrl} alt="Plano de fundo atual" decoding="async" className="size-full object-cover" />
             ))}
         </MediaTile>
 
         {/* 2. Avatar */}
         <MediaTile
-          {...tileProps("avatar", media.avatarUrl)}
+          {...tileProps("avatar", view.avatarUrl)}
           title="Avatar do perfil"
           hint="WebP/PNG/JPG/GIF até 20 MB"
           aside={
             <label className="flex cursor-pointer items-center gap-2 text-[11px] text-neutral-400">
               Auréola
-              <Switch checked={halo} onChange={toggleHalo} disabled={pending} label="Auréola dourada" size="sm" />
+              <Switch
+                checked={view.hasHaloEffect}
+                onChange={(value) => setDraft((d) => ({ ...d, hasHaloEffect: value }))}
+                label="Auréola dourada"
+                size="sm"
+              />
             </label>
           }
         >
-          {media.avatarUrl && (
+          {view.avatarUrl && (
             // eslint-disable-next-line @next/next/no-img-element -- preview de mídia do usuário
-            <img src={media.avatarUrl} alt="Avatar atual" className="size-full object-cover" />
+            <img src={view.avatarUrl} alt="Avatar atual" className="size-full object-cover" />
           )}
         </MediaTile>
 
@@ -336,14 +539,14 @@ export default function MediaManager({
 
         {/* 4. Cursor */}
         <MediaTile
-          {...tileProps("cursor", media.customCursorUrl)}
+          {...tileProps("cursor", view.customCursorUrl)}
           title="Cursor personalizado"
           hint="PNG/GIF/WebP até 20 MB (ideal 32×32)"
-          cursorUrl={media.customCursorUrl}
+          cursorUrl={view.customCursorUrl}
         >
-          {media.customCursorUrl && (
+          {view.customCursorUrl && (
             // eslint-disable-next-line @next/next/no-img-element -- preview de mídia do usuário
-            <img src={media.customCursorUrl} alt="Cursor atual" className="size-full object-cover" />
+            <img src={view.customCursorUrl} alt="Cursor atual" className="size-full object-cover" />
           )}
         </MediaTile>
       </div>
@@ -352,26 +555,27 @@ export default function MediaManager({
       <AppearanceEditors
         card={cardSurface}
         presence={presenceSurface}
-        background={{ type: media.backgroundType, url: media.backgroundUrl }}
+        background={{ type: view.backgroundType, url: view.backgroundUrl }}
+        extra={mediaEditor}
       />
 
       {backgroundOpen && (
         <BackgroundDialog
           onClose={() => setBackgroundOpen(false)}
-          media={media}
+          media={view}
           progress={progress.background}
           notice={notice.background ?? null}
-          disabled={!storageEnabled || pending}
-          onFile={(f) => void upload("background", "background", f)}
+          disabled={!storageEnabled}
+          onFile={(f) => void upload("background", "background", f, undefined, true)}
           onRemove={() => remove("background")}
+          onEffect={(value) => setDraft((d) => ({ ...d, backgroundEffect: value }))}
         />
       )}
 
       {audioOpen && (
         <AudioManagerDialog
           onClose={() => setAudioOpen(false)}
-          tracks={tracks}
-          shuffleTracks={shuffleTracks}
+          editor={audioEditor}
           storageEnabled={storageEnabled}
           uploader={uploader}
         />
@@ -478,19 +682,7 @@ function MediaTile({
           </div>
         )}
 
-        {uploading && (
-          <div
-            className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-black/70"
-            role="progressbar"
-            aria-valuenow={progress}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-label={`Enviando ${title}`}
-          >
-            <span className="text-xs tabular-nums text-white">Enviando… {progress}%</span>
-            <UploadProgressBar value={progress} className="h-1 w-2/3 bg-white/15" />
-          </div>
-        )}
+        {uploading && <UploadOverlay progress={progress} label={title} />}
       </div>
 
       {notice && <NoticeLine notice={notice} />}
@@ -518,23 +710,22 @@ function BackgroundDialog({
   disabled,
   onFile,
   onRemove,
+  onEffect,
 }: {
   onClose: () => void;
+  /** Mídia com o rascunho aplicado (o que vai para o perfil ao salvar). */
   media: Media;
   progress: number | undefined;
   notice: Notice;
   disabled: boolean;
   onFile: (file: File) => void;
   onRemove: () => void;
+  onEffect: (effect: BackgroundEffectId) => void;
 }) {
-  const router = useRouter();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [effectsOpen, setEffectsOpen] = useState(false);
-  const [saving, startTransition] = useTransition();
-  // Otimista: o efeito escolhido aparece na hora; volta a seguir o servidor quando a action termina.
-  const [effect, setOptimisticEffect] = useOptimistic(media.backgroundEffect);
-  const [effectNotice, setEffectNotice] = useState<Notice>(null);
+  const effect = media.backgroundEffect;
   // Tamanho (MB) do último vídeo escolhido, quando passa do recomendado: vira um aviso abaixo dos botões.
   const [heavyVideoMb, setHeavyVideoMb] = useState<number | null>(null);
   const uploading = progress !== undefined;
@@ -553,14 +744,7 @@ function BackgroundDialog({
   }, []);
 
   const chooseEffect = (value: BackgroundEffectId) => {
-    if (value === effect) return;
-    setEffectNotice(null);
-    startTransition(async () => {
-      setOptimisticEffect(value);
-      const res = await updateProfile({ backgroundEffect: value });
-      if (!res.ok) setEffectNotice({ kind: "error", text: res.error });
-      else router.refresh();
-    });
+    if (value !== effect) onEffect(value);
   };
 
   const requestClose = () => {
@@ -598,7 +782,7 @@ function BackgroundDialog({
           <div className="relative aspect-video shrink-0 overflow-hidden rounded-2xl border border-white/10 bg-neutral-900">
             {hasMedia ? (
               media.backgroundType === "VIDEO" ? (
-                <video src={media.backgroundUrl!} muted loop autoPlay playsInline className="absolute inset-0 size-full object-cover" />
+                <video key={media.backgroundUrl} src={media.backgroundUrl!} muted loop autoPlay playsInline className="absolute inset-0 size-full object-cover" />
               ) : (
                 // eslint-disable-next-line @next/next/no-img-element -- preview de mídia do usuário
                 <img src={media.backgroundUrl!} alt="Plano de fundo atual" className="absolute inset-0 size-full object-cover" />
@@ -611,19 +795,7 @@ function BackgroundDialog({
             )}
             <div className="absolute inset-0 bg-black/30" />
             <BackgroundEffect effect={effect} />
-            {uploading && (
-              <div
-                className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-black/70"
-                role="progressbar"
-                aria-valuenow={progress}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-label="Enviando plano de fundo"
-              >
-                <span className="text-xs tabular-nums text-white">Enviando… {progress}%</span>
-                <UploadProgressBar value={progress} className="h-1 w-2/3 bg-white/15" />
-              </div>
-            )}
+            {uploading && <UploadOverlay progress={progress} label="plano de fundo" />}
           </div>
 
           {/* Trocar / remover */}
@@ -680,7 +852,6 @@ function BackgroundDialog({
                 <span className="block text-sm font-medium text-white">Efeitos de fundo</span>
                 <span className="block text-xs text-neutral-400">{BACKGROUND_EFFECT_INFO[effect].label}</span>
               </span>
-              {saving && <Loader2 className="size-4 animate-spin text-neutral-400" aria-label="Salvando" />}
               <ChevronDown
                 className={cn("size-4 text-neutral-400 transition duration-300", effectsOpen && "rotate-180")}
                 aria-hidden
@@ -732,7 +903,6 @@ function BackgroundDialog({
               </div>
             </div>
           </div>
-          {effectNotice && <NoticeLine notice={effectNotice} />}
         </div>
       </div>
     </dialog>
@@ -743,31 +913,39 @@ function BackgroundDialog({
 // Gerenciador de áudio (pop-up)
 // ---------------------------------------------------------------------------
 
+/** O que o gerenciador de áudio edita: a playlist do rascunho da aba Mídia (nada é salvo daqui). */
+type AudioEditor = {
+  tracks: TrackDraft[];
+  shuffle: boolean;
+  setShuffle: (value: boolean) => void;
+  /** Áudio novo já enviado (preparado): entra no fim da lista. Devolve a key da música. */
+  add: (staged: StagedUpload, title: string) => string;
+  patch: (key: string, data: Partial<TrackDraft>) => void;
+  remove: (key: string) => void;
+  removeCover: (key: string) => void;
+};
+
 function AudioManagerDialog({
   onClose,
-  tracks,
-  shuffleTracks,
+  editor,
   storageEnabled,
   uploader,
 }: {
   onClose: () => void;
-  tracks: AdminTrack[];
-  shuffleTracks: boolean;
+  editor: AudioEditor;
   storageEnabled: boolean;
   uploader: Uploader;
 }) {
-  const router = useRouter();
+  const { tracks } = editor;
   const dialogRef = useRef<HTMLDialogElement>(null);
   const addInputRef = useRef<HTMLInputElement>(null);
-  const [pending, startTransition] = useTransition();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [editingKey, setEditingKey] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
-  const [shuffle, setOptimisticShuffle] = useOptimistic(shuffleTracks);
   const [adding, setAdding] = useState<number | undefined>(undefined);
   const uploadingNew = adding !== undefined;
 
-  // Fechar a aba no meio do envio deixaria uma faixa sem arquivo: o navegador pede confirmação.
+  // Fechar a aba no meio do envio perderia o arquivo: o navegador pede confirmação.
   useEffect(() => {
     if (!uploadingNew) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -786,19 +964,10 @@ function AudioManagerDialog({
     if (dialog && !dialog.open) dialog.showModal();
   }, []);
 
-  const selected = tracks.find((t) => t.id === selectedId) ?? tracks.find((t) => t.audioUrl) ?? null;
+  const selected = tracks.find((t) => t.key === selectedKey) ?? tracks.find((t) => t.audioUrl) ?? null;
   const full = tracks.length >= MAX_TRACKS;
 
-  const toggleShuffle = (value: boolean) => {
-    startTransition(async () => {
-      setOptimisticShuffle(value);
-      const res = await updateProfile({ shuffleTracks: value });
-      if (!res.ok) setNotice({ kind: "error", text: res.error });
-      else router.refresh();
-    });
-  };
-
-  /** Adicionar áudio = escolher o arquivo; a faixa é criada, recebe o upload e ganha o nome do arquivo como título. */
+  /** Adicionar áudio = escolher o arquivo; ele é enviado (preparado) e entra na lista com o nome do arquivo. */
   const addFromFile = async (file: File) => {
     setNotice(null);
     if (file.size > clientLimit(file)) {
@@ -806,41 +975,23 @@ function AudioManagerDialog({
       return;
     }
     setAdding(0);
-    const created = await addTrack();
-    if (!created.ok || !created.data) {
-      setAdding(undefined);
-      setNotice({ kind: "error", text: created.ok ? "Falha ao criar a faixa." : created.error });
-      return;
-    }
-    const id = created.data.id;
     try {
-      await uploadFile("audio", file, setAdding, id);
-      setSelectedId(id);
-      const named = await updateTrack(id, { title: file.name.replace(/\.[^.]+$/, "").slice(0, 60), artist: "" });
-      setNotice(
-        named.ok
-          ? { kind: "ok", text: "Áudio adicionado." }
-          : { kind: "error", text: `Áudio enviado, mas o nome não foi salvo: ${named.error} Edite-o pelo lápis.` },
-      );
+      const staged = await uploadFile("audio", file, setAdding, undefined, true);
+      if (!staged) throw new Error("Falha no envio do arquivo.");
+      const key = editor.add(staged, file.name.replace(/\.[^.]+$/, "").slice(0, 60));
+      setSelectedKey(key);
+      setNotice({ kind: "ok", text: "Áudio adicionado. Salve para aplicar." });
     } catch (err) {
-      await deleteTrack(id); // não deixa faixa vazia para trás
       setNotice({ kind: "error", text: err instanceof Error ? err.message : "Erro no upload." });
     } finally {
       setAdding(undefined);
-      router.refresh();
     }
   };
 
-  const removeTrack = (track: AdminTrack, index: number) => {
-    if (!window.confirm(`Remover "${track.title || `Áudio ${index + 1}`}" da lista?`)) return;
-    startTransition(async () => {
-      const res = await deleteTrack(track.id);
-      if (res.ok) {
-        if (editingId === track.id) setEditingId(null);
-        if (selectedId === track.id) setSelectedId(null);
-        router.refresh();
-      } else setNotice({ kind: "error", text: res.error });
-    });
+  const removeTrack = (track: TrackDraft) => {
+    if (editingKey === track.key) setEditingKey(null);
+    if (selectedKey === track.key) setSelectedKey(null);
+    editor.remove(track.key);
   };
 
   return (
@@ -870,7 +1021,9 @@ function AudioManagerDialog({
         </header>
 
         <div className="flex flex-col gap-4 overflow-y-auto px-6 pt-3 pb-6">
-          <p className="text-sm text-neutral-300">Para ouvir um áudio, selecione-o clicando.</p>
+          <p className="text-sm text-neutral-300">
+            Para ouvir um áudio, selecione-o clicando. As mudanças só valem depois de salvar na barra da aba.
+          </p>
 
           {/* Prévia do áudio selecionado */}
           <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-3">
@@ -879,7 +1032,7 @@ function AudioManagerDialog({
                 <p className="truncate text-xs text-neutral-400">
                   Tocando: <span className="text-neutral-200">{selected.title || "Sem título"}</span>
                 </p>
-                <audio key={selected.id} src={selected.audioUrl} controls preload="metadata" className="h-9 w-full" />
+                <audio key={selected.audioUrl} src={selected.audioUrl} controls preload="metadata" className="h-9 w-full" />
               </div>
             ) : (
               <p className="py-2 text-center text-xs text-neutral-500">Nenhum áudio para ouvir ainda.</p>
@@ -900,17 +1053,17 @@ function AudioManagerDialog({
             <ul className="space-y-2.5">
               {tracks.map((t, i) => (
                 <TrackItem
-                  key={t.id}
+                  key={t.key}
                   track={t}
                   index={i}
-                  selected={t.id === selected?.id}
-                  editing={t.id === editingId}
-                  disabled={pending}
+                  selected={t.key === selected?.key}
+                  editing={t.key === editingKey}
                   storageEnabled={storageEnabled}
                   uploader={uploader}
-                  onSelect={() => setSelectedId(t.id)}
-                  onEdit={() => setEditingId(editingId === t.id ? null : t.id)}
-                  onDelete={() => removeTrack(t, i)}
+                  editor={editor}
+                  onSelect={() => setSelectedKey(t.key)}
+                  onEdit={() => setEditingKey(editingKey === t.key ? null : t.key)}
+                  onDelete={() => removeTrack(t)}
                 />
               ))}
             </ul>
@@ -925,10 +1078,9 @@ function AudioManagerDialog({
             </span>
             <input
               type="checkbox"
-              checked={shuffle}
-              onChange={(e) => toggleShuffle(e.target.checked)}
-              disabled={pending}
-              className="size-5 shrink-0 cursor-pointer accent-amber-400 disabled:opacity-50"
+              checked={editor.shuffle}
+              onChange={(e) => editor.setShuffle(e.target.checked)}
+              className="size-5 shrink-0 cursor-pointer accent-amber-400"
             />
           </label>
 
@@ -941,7 +1093,7 @@ function AudioManagerDialog({
           <button
             type="button"
             onClick={() => addInputRef.current?.click()}
-            disabled={!storageEnabled || full || uploadingNew || pending}
+            disabled={!storageEnabled || full || uploadingNew}
             className="relative flex items-center justify-center gap-2 overflow-hidden rounded-full bg-[#ecebe6] py-3 text-sm font-medium text-neutral-950 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50"
           >
             {uploadingNew && (
@@ -991,20 +1143,20 @@ function TrackItem({
   index,
   selected,
   editing,
-  disabled,
   storageEnabled,
   uploader,
+  editor,
   onSelect,
   onEdit,
   onDelete,
 }: {
-  track: AdminTrack;
+  track: TrackDraft;
   index: number;
   selected: boolean;
   editing: boolean;
-  disabled: boolean;
   storageEnabled: boolean;
   uploader: Uploader;
+  editor: AudioEditor;
   onSelect: () => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -1058,7 +1210,6 @@ function TrackItem({
           <button
             type="button"
             onClick={onDelete}
-            disabled={disabled}
             aria-label={`Remover áudio ${index + 1}`}
             className="flex size-8 items-center justify-center rounded-full bg-white/5 text-red-400 transition hover:bg-red-500/15 disabled:opacity-50"
           >
@@ -1069,7 +1220,7 @@ function TrackItem({
 
       {editing && (
         <div className="border-t border-white/10 p-3">
-          <TrackEditor track={track} index={index} storageEnabled={storageEnabled} uploader={uploader} />
+          <TrackEditor track={track} index={index} storageEnabled={storageEnabled} uploader={uploader} editor={editor} />
         </div>
       )}
     </li>
@@ -1081,44 +1232,22 @@ function TrackEditor({
   index,
   storageEnabled,
   uploader,
+  editor,
 }: {
-  track: AdminTrack;
+  track: TrackDraft;
   index: number;
   storageEnabled: boolean;
   uploader: Uploader;
+  editor: AudioEditor;
 }) {
-  const router = useRouter();
-  const [pending, startTransition] = useTransition();
-  const [title, setTitle] = useState(track.title);
-  const [artist, setArtist] = useState(track.artist);
-  const [notice, setNotice] = useState<Notice>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const audioSlot = `audio:${track.id}`;
-  const coverSlot = `audioCover:${track.id}`;
+  const audioSlot = `audio:${track.key}`;
+  const coverSlot = `audioCover:${track.key}`;
   const audioProgress = uploader.progress[audioSlot];
   const uploading = audioProgress !== undefined;
   // Sem storage não dá para ENVIAR arquivos, mas remover a capa e editar textos continuam funcionando.
-  const uploadDisabled = pending || !storageEnabled;
-  const dirty = title !== track.title || artist !== track.artist;
-
-  const save = () =>
-    startTransition(async () => {
-      const res = await updateTrack(track.id, { title, artist });
-      setNotice(
-        res.ok
-          ? { kind: "ok", text: res.message ?? "Salvo." }
-          : { kind: "error", text: res.fieldErrors ? Object.values(res.fieldErrors).flat()[0] : res.error },
-      );
-      if (res.ok) router.refresh();
-    });
-
-  const removeCover = () =>
-    startTransition(async () => {
-      const res = await removeTrackCover(track.id);
-      setNotice(res.ok ? { kind: "ok", text: res.message ?? "Removido." } : { kind: "error", text: res.error });
-      if (res.ok) router.refresh();
-    });
+  const uploadDisabled = !storageEnabled;
 
   return (
     <div className="space-y-3">
@@ -1127,22 +1256,22 @@ function TrackEditor({
           url={track.coverUrl}
           progress={uploader.progress[coverSlot]}
           uploadDisabled={uploadDisabled}
-          removeDisabled={pending}
-          onFile={(f) => void uploader.upload(coverSlot, "audioCover", f, track.id)}
-          onRemove={track.coverUrl ? removeCover : undefined}
+          removeDisabled={false}
+          onFile={(f) => void uploader.upload(coverSlot, "audioCover", f, undefined, true)}
+          onRemove={track.coverUrl ? () => editor.removeCover(track.key) : undefined}
         />
         <div className="grid min-w-0 flex-1 gap-2">
           <input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            value={track.title}
+            onChange={(e) => editor.patch(track.key, { title: e.target.value })}
             maxLength={60}
             placeholder="Nome do áudio"
             aria-label={`Nome do áudio ${index + 1}`}
             className={inputClass}
           />
           <input
-            value={artist}
-            onChange={(e) => setArtist(e.target.value)}
+            value={track.artist}
+            onChange={(e) => editor.patch(track.key, { artist: e.target.value })}
             maxLength={60}
             placeholder="Banda / artista"
             aria-label={`Banda ou artista do áudio ${index + 1}`}
@@ -1160,7 +1289,7 @@ function TrackEditor({
           inputRef={fileRef}
           kind="audio"
           label={`Arquivo do áudio ${index + 1}`}
-          onFile={(file) => void uploader.upload(audioSlot, "audio", file, track.id)}
+          onFile={(file) => void uploader.upload(audioSlot, "audio", file, undefined, true)}
         />
         <button
           type="button"
@@ -1171,20 +1300,10 @@ function TrackEditor({
           {uploading ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
           {uploading ? `Enviando… ${audioProgress}%` : track.audioUrl ? "Trocar arquivo" : "Enviar arquivo"}
         </button>
-        <button
-          type="button"
-          onClick={save}
-          disabled={pending || !dirty}
-          className="flex flex-1 items-center justify-center gap-2 rounded-full bg-[#ecebe6] py-2.5 text-xs font-semibold text-neutral-950 transition hover:bg-white disabled:opacity-50"
-        >
-          <Save className="size-3.5" />
-          {dirty ? "Salvar" : "Salvo"}
-        </button>
       </div>
 
       {uploader.notice[audioSlot] && <NoticeLine notice={uploader.notice[audioSlot]} />}
       {uploader.notice[coverSlot] && <NoticeLine notice={uploader.notice[coverSlot]} />}
-      {notice && <NoticeLine notice={notice} />}
     </div>
   );
 }
@@ -1280,6 +1399,23 @@ function UploadProgressBar({ value, label, className }: { value: number | undefi
   return (
     <div className={cn("overflow-hidden rounded-full", className)} {...a11y}>
       <div className="h-full rounded-full bg-amber-300 transition-[width]" style={{ width: `${value ?? 0}%` }} />
+    </div>
+  );
+}
+
+/** Cobre a prévia enquanto o arquivo sobe: porcentagem + barra. */
+function UploadOverlay({ progress, label }: { progress: number; label: string }) {
+  return (
+    <div
+      className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-black/70"
+      role="progressbar"
+      aria-valuenow={progress}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-label={`Enviando ${label}`}
+    >
+      <span className="text-xs tabular-nums text-white">Enviando… {progress}%</span>
+      <UploadProgressBar value={progress} className="h-1 w-2/3 bg-white/15" />
     </div>
   );
 }

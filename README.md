@@ -47,13 +47,21 @@ Sem as variáveis `R2_*`, os uploads em desenvolvimento ficam salvos em `public/
 
 Usernames são gravados em minúsculas e o login não diferencia maiúsculas. Nomes que colidem com rotas ou arquivos do site (`login`, `customize`, `api`, `uploads`, `logo.png`…) são recusados pelo seed, pelo cadastro e pela aba Admin (contas criadas manualmente só pela conta Ultra, no painel).
 
-## Privilégios
+## Cargos e Premium
 
-| Privilégio | Quem | O que pode |
+Cargo (quem administra) e Premium (quem tem os recursos extras) são coisas separadas.
+
+| Cargo | Quem | O que pode na aba Admin |
 | --- | --- | --- |
-| **Ultra** | Só o criador do site (uma única conta) | Tudo + aba **Admin** no painel: cadastrar contas, mudar privilégios, banir (temporário/permanente) e excluir |
-| **Premium** | Escolhido pelo Ultra na aba Admin | Personalização padrão + recursos extras (use `hasPrivilege(role, "PREMIUM")` em `src/lib/roles.ts`) |
-| **Membro** | Toda conta nova | Personalização padrão |
+| **Ultra** | Só o criador do site (uma única conta) | Tudo: cadastrar e excluir contas, nomear/remover moderadores, dar/tirar Premium manual, banir e dar badges |
+| **Moderador** | Escolhido pelo Ultra | Ver as contas, banir/desbanir e dar badges a **membros** (não mexe em outros moderadores nem no Ultra) |
+| **Membro** | Toda conta nova | Nada (só a própria personalização) |
+
+O que cada cargo pode fazer fica numa tabela só: `PERMISSIONS` em `src/lib/roles.ts`. O servidor confere essa tabela em toda ação.
+
+**Premium** é uma concessão (`PremiumGrant`), não um cargo. Cada fonte é uma linha própria: manual (dada pelo Ultra, com prazo opcional), assinatura mensal e vitalício (Stripe). A conta é Premium enquanto tiver pelo menos uma ativa. A equipe (Ultra e moderadores) é sempre Premium; um moderador que perde o cargo continua Premium só se tiver uma concessão própria. Cancelar uma fonte não afeta as outras. No servidor, use `session.premium` (`src/lib/auth.ts`).
+
+**Log de auditoria:** toda ação da equipe pede um motivo e grava quem fez, o cargo, o alvo, o quê, quando e por quê, na mesma transação da mudança. Ultra e moderadores veem o log na aba **Auditoria**, e ninguém consegue editar ou apagar pelo site.
 
 O Ultra é dado uma única vez pelo terminal e fica preso ao id da conta (não ao nome de usuário):
 
@@ -62,6 +70,18 @@ npm run user:grant-ultra -- rubris
 ```
 
 O painel nunca consegue atribuir Ultra, e a conta Ultra não pode ser rebaixada, banida nem excluída por ele.
+
+### Migração de cargos (dezembro de 2026)
+
+Um banco criado antes dessa mudança (com o antigo cargo `PREMIUM`) precisa desta migração **uma vez**. Quem era Premium vira membro com uma concessão Premium manual sem prazo, e ninguém perde nada:
+
+```bash
+npm run db:backup     # cópia de todas as tabelas em backups/ (fora do git)
+npx prisma db execute --file prisma/sql/2026-12-03-privileges.sql --schema prisma/schema.prisma
+npx prisma db push    # deve responder "already in sync"
+```
+
+O SQL roda numa transação: se falhar, nada muda.
 
 ## Produção
 
@@ -78,6 +98,7 @@ O painel nunca consegue atribuir Ultra, e a conta Ultra não pode ser rebaixada,
 | `npm run build`     | Build de produção           |
 | `npm test`          | Testes                      |
 | `npm run typecheck` | Checagem de tipos           |
+| `npm run db:backup` | Cópia do banco em `backups/` |
 | `npm run lint`      | Lint                        |
 
 ## Licença

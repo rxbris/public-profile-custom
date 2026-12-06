@@ -22,7 +22,7 @@ export function ComingSoonPanel({
     <aside
       aria-label={stats ? "Informações de jogo (em breve)" : "Jogos favoritos (em breve)"}
       className={cn(
-        "relative min-h-[230px] overflow-hidden xl:min-h-[320px] rounded-[27.5px] border border-white/10 p-5 shadow-2xl motion-safe:animate-[card-in_0.45s_cubic-bezier(0.22,1,0.36,1)_0.12s_both]",
+        "relative min-h-[230px] overflow-hidden xl:min-h-[320px] rounded-[27.5px] border border-white/10 p-5 shadow-2xl motion-safe:animate-[card-in_0.45s_cubic-bezier(0.22,1,0.36,1)_0.12s_backwards]",
         className,
       )}
       style={cardSurfaceStyle(surface)}

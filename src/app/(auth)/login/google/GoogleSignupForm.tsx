@@ -1,11 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { useState, useTransition, type FormEvent } from "react";
 import { Loader2 } from "lucide-react";
 import { completeGoogleSignup } from "@/actions/auth";
 import { UsernameField } from "@/components/auth/UsernameField";
 
+import { SignupTermsNote } from "@/components/auth/SignupTermsNote";
 const inputClass =
   "h-12 w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 text-[15px] text-white outline-none transition placeholder:text-neutral-500 focus:border-white/30 focus:bg-white/[0.06] focus:ring-4 focus:ring-white/5";
 
@@ -49,17 +49,7 @@ export function GoogleSignupForm({ maskedEmail }: { maskedEmail: string }) {
           {pending && <Loader2 className="size-4 animate-spin" aria-hidden />}
           {pending ? "Criando conta…" : "Criar conta"}
         </button>
-        <p className="text-center text-xs text-neutral-500">
-          Ao criar a conta, você concorda com os{" "}
-          <Link href="/termos" target="_blank" className="text-neutral-300 underline-offset-4 hover:text-white hover:underline">
-            Termos de Uso
-          </Link>{" "}
-          e a{" "}
-          <Link href="/privacidade" target="_blank" className="text-neutral-300 underline-offset-4 hover:text-white hover:underline">
-            Política de Privacidade
-          </Link>
-          .
-        </p>
+        <SignupTermsNote />
       </form>
     </div>
   );

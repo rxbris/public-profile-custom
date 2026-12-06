@@ -1,4 +1,3 @@
-import type { Role } from "@/lib/roles";
 
 /**
  * Personalização do nome de exibição (o texto grande do card) e a regra de troca.
@@ -71,13 +70,14 @@ export function isDisplayNameEffect(v: unknown): v is DisplayNameEffect {
 export const NAME_CHANGE_COOLDOWN_DAYS = 14;
 const COOLDOWN_MS = NAME_CHANGE_COOLDOWN_DAYS * 24 * 60 * 60 * 1000;
 
-export function hasNameChangeCooldown(role: Role): boolean {
-  return role === "MEMBER";
+/** `premium` = SessionUser.premium (Ultra ou concessão Premium ativa). Moderador sem Premium espera. */
+export function hasNameChangeCooldown(premium: boolean): boolean {
+  return !premium;
 }
 
 /** Quando a próxima troca fica liberada; null = já pode trocar. */
-export function nextNameChangeAt(role: Role, lastChangedAt: Date | null, now: Date = new Date()): Date | null {
-  if (!hasNameChangeCooldown(role) || !lastChangedAt) return null;
+export function nextNameChangeAt(premium: boolean, lastChangedAt: Date | null, now: Date = new Date()): Date | null {
+  if (!hasNameChangeCooldown(premium) || !lastChangedAt) return null;
   const next = new Date(lastChangedAt.getTime() + COOLDOWN_MS);
   return next > now ? next : null;
 }

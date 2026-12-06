@@ -12,7 +12,9 @@
     "test": "node --conditions=react-server --import tsx --test tests/*.test.ts",
     "user:grant-ultra": "tsx prisma/grant-ultra.ts",
     "db:start": "prisma dev start customprofile-dev",
-    "db:restart": "prisma dev stop customprofile-dev && prisma dev start customprofile-dev"
+    "db:restart": "prisma dev stop customprofile-dev && prisma dev start customprofile-dev",
+    "db:backup": "tsx prisma/backup.ts",
+    "db:import-prod": "tsx --env-file=.env prisma/import-prod.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1178.0",
@@ -27,6 +29,7 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "server-only": "^0.0.1",
+    "sharp": "^0.35.6",
     "tailwind-merge": "^3.7.1",
     "zod": "^4.6.7"
   },

@@ -177,7 +177,7 @@ export default function AudioPlayer({
   return (
     <section
       aria-label="Player de música"
-      className="mx-auto mt-4 w-[calc(100%-16px)] max-w-[668px] rounded-3xl border border-white/[0.06] px-4 pt-4 pb-3 shadow-2xl motion-safe:animate-[card-in_0.45s_cubic-bezier(0.22,1,0.36,1)_0.06s_both]"
+      className="mx-auto mt-4 w-[calc(100%-16px)] max-w-[668px] rounded-3xl border border-white/[0.06] px-4 pt-4 pb-3 shadow-2xl motion-safe:animate-[card-in_0.45s_cubic-bezier(0.22,1,0.36,1)_0.06s_backwards]"
       style={cardSurfaceStyle(surface)}
     >
       <audio

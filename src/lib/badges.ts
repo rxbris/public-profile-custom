@@ -24,6 +24,12 @@ export const BADGE_IDS = [
 ] as const;
 export type BadgeId = (typeof BADGE_IDS)[number];
 
+/**
+ * Badges que só a conta Ultra dá ou tira (moderadores veem, mas não mexem): os que dizem quem é
+ * da equipe ou do projeto. Um moderador editando badges de alguém preserva estes como estão.
+ */
+export const ULTRA_ONLY_BADGES: readonly BadgeId[] = ["founder", "moderator", "developer"];
+
 /** Até quantos badges ficam na linha do nome; passando disso, todos vão juntos para a linha de baixo. */
 export const BADGES_INLINE = 3;
 

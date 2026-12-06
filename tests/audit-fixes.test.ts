@@ -10,7 +10,7 @@ import {
 } from "@/lib/validators";
 import { buildObjectKey, kindFromKey, signUploadToken, verifyUploadToken } from "@/lib/storage";
 import { mimeOfFile } from "@/lib/media-rules";
-import { hasPrivilege, isBanActive } from "@/lib/roles";
+import { can, hasPrivilege, isBanActive, outranks } from "@/lib/roles";
 import { isReservedUsername } from "@/lib/usernames";
 
 process.env.JWT_SECRET ??= "test-secret-".padEnd(64, "x");
@@ -77,17 +77,41 @@ test("banimento: temporário expira, permanente não, null não é banido", () =
   assert.equal(isBanActive({ bannedAt: now, banExpiresAt: new Date("2026-11-27T11:00:00Z") }, now), false);
 });
 
-test("privilégios seguem a hierarquia Membro < Premium < Ultra", () => {
-  assert.equal(hasPrivilege("MEMBER", "PREMIUM"), false);
-  assert.equal(hasPrivilege("PREMIUM", "PREMIUM"), true);
-  assert.equal(hasPrivilege("ULTRA", "PREMIUM"), true);
-  assert.equal(hasPrivilege("PREMIUM", "ULTRA"), false);
+test("cargos seguem a hierarquia Membro < Moderador < Ultra", () => {
+  assert.equal(hasPrivilege("MEMBER", "MODERATOR"), false);
+  assert.equal(hasPrivilege("MODERATOR", "MODERATOR"), true);
+  assert.equal(hasPrivilege("ULTRA", "MODERATOR"), true);
+  assert.equal(hasPrivilege("MODERATOR", "ULTRA"), false);
+});
+
+test("só se age sobre cargo menor: moderador não mexe em moderador nem na Ultra", () => {
+  assert.equal(outranks("MODERATOR", "MEMBER"), true);
+  assert.equal(outranks("MODERATOR", "MODERATOR"), false);
+  assert.equal(outranks("MODERATOR", "ULTRA"), false);
+  assert.equal(outranks("ULTRA", "MODERATOR"), true);
+  assert.equal(outranks("ULTRA", "ULTRA"), false, "nem a Ultra age sobre si mesma");
+  assert.equal(outranks("MEMBER", "MEMBER"), false);
+});
+
+test("permissões: moderador bane, dá badges e vê o log; só a Ultra cuida de cargos, Premium e exclusão", () => {
+  for (const p of ["users.view", "users.ban", "users.badges", "audit.view"] as const) {
+    assert.equal(can("MODERATOR", p), true, p);
+    assert.equal(can("ULTRA", p), true, p);
+    assert.equal(can("MEMBER", p), false, p);
+  }
+  for (const p of ["users.create", "users.delete", "users.role", "premium.manage"] as const) {
+    assert.equal(can("MODERATOR", p), false, p);
+    assert.equal(can("ULTRA", p), true, p);
+    assert.equal(can("MEMBER", p), false, p);
+  }
 });
 
 test("banSchema só aceita as durações oferecidas no painel", () => {
-  assert.equal(banSchema.safeParse({ duration: "7d" }).success, true);
+  assert.equal(banSchema.safeParse({ duration: "7d", reason: "spam no perfil" }).success, true);
   assert.equal(banSchema.safeParse({ duration: "perm", reason: "spam" }).success, true);
-  assert.equal(banSchema.safeParse({ duration: "999d" }).success, false);
+  assert.equal(banSchema.safeParse({ duration: "999d", reason: "spam" }).success, false);
+  assert.equal(banSchema.safeParse({ duration: "7d" }).success, false, "motivo é obrigatório (vai para o log)");
+  assert.equal(banSchema.safeParse({ duration: "7d", reason: "  a " }).success, false, "motivo curto demais");
 });
 
 test("tipo do arquivo cai para a extensão quando o navegador não informa", () => {

@@ -3,28 +3,21 @@
 import { useEffect, useRef, useState, useTransition, type KeyboardEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Reorder, useDragControls } from "framer-motion";
-import { Eye, EyeOff, GripVertical, Loader2, Pencil, Trash2 } from "lucide-react";
-import {
-  addSocialLink,
-  deleteSocialLink,
-  toggleSocialLink,
-  updateSocialLink,
-  updateSocialLinksOrder,
-} from "@/actions/admin";
-import { NoticeLine } from "@/components/admin/AdminControls";
+import { Eye, EyeOff, GripVertical, Pencil, Trash2 } from "lucide-react";
+import { saveSocialLinks } from "@/actions/admin";
 import { PICKER_PLATFORMS, PLATFORM_LABELS, SocialIcon, brandLogoSrc } from "@/components/icons/SocialIcons";
 import { cn } from "@/lib/utils";
+import type { AdminSocialLink } from "@/types";
+import { SaveBar } from "./CardAppearance";
 import { cardClass, inputBase, inputErr, inputOk, panelClass, type Notice } from "./ui";
 import { SectionHeading } from "./SectionHeading";
 
-type ServerLink = { id: string; platform: string; label: string | null; url: string; iconName: string; isActive: boolean };
-
-/** Item da lista: links salvos (id) e rascunhos criados pelo seletor (id null até receber uma URL válida). */
+/** Item da lista: links salvos (id) e novos (id null até salvar). `key` estável para o React e o arraste. */
 type Item = { key: string; id: string | null; platform: string; label: string; url: string; isActive: boolean };
 
 const MAX_LINKS = 20;
 
-const fromServer = (l: ServerLink): Item => ({
+const fromServer = (l: AdminSocialLink): Item => ({
   key: l.id,
   id: l.id,
   platform: l.platform,
@@ -42,7 +35,14 @@ function normalizeUrl(raw: string): string {
 }
 
 const platformName = (p: string) => PLATFORM_LABELS[p] ?? "Link";
-const savedIds = (list: Item[]) => list.flatMap((i) => (i.id ? [i.id] : []));
+
+/** Mesma lista (ordem, links, rótulos e visibilidade)? Rótulo com espaços sobrando conta como igual. */
+const sameList = (a: Item[], b: Item[]) =>
+  a.length === b.length &&
+  a.every((x, i) => {
+    const y = b[i];
+    return x.id === y.id && x.platform === y.platform && x.label.trim() === y.label.trim() && x.url.trim() === y.url.trim() && x.isActive === y.isActive;
+  });
 
 /** Logo colorida da rede (ou o ícone monocromático, se não houver arquivo). */
 function BrandLogo({ platform, className }: { platform: string; className: string }) {
@@ -55,42 +55,57 @@ function BrandLogo({ platform, className }: { platform: string; className: strin
   );
 }
 
-export default function SocialLinksEditor({ links: initialLinks }: { links: ServerLink[] }) {
+/**
+ * Aba Redes. Tudo aqui é rascunho: adicionar, editar, ocultar, excluir e arrastar só mudam a lista na
+ * tela, e a barra flutuante "modificações não salvas" grava tudo de uma vez (ou desfaz).
+ */
+export default function SocialLinksEditor({ links: serverLinks }: { links: AdminSocialLink[] }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const [items, setItems] = useState<Item[]>(() => initialLinks.map(fromServer));
+  // Lista devolvida pelo último "Salvar", até o servidor mandar a versão nova (router.refresh).
+  const [afterSave, setAfterSave] = useState<{ source: AdminSocialLink[]; list: AdminSocialLink[] } | null>(null);
+  const saved = afterSave && afterSave.source === serverLinks ? afterSave.list : serverLinks;
+  const savedItems = saved.map(fromServer);
+  // null = nada editado (mostra o salvo). Atualizações do servidor nunca apagam um rascunho.
+  const [draft, setDraft] = useState<Item[] | null>(null);
+  const items = draft ?? savedItems;
+  const dirty = draft !== null && !sameList(draft, savedItems);
   const [notice, setNotice] = useState<Notice>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const [focusKey, setFocusKey] = useState<string | null>(null);
   const draftSeq = useRef(0);
-  // Lista atual para os handlers assíncronos (fim do arraste, salvamento).
-  const itemsRef = useRef(items);
+
+  // A mensagem "salvo" some sozinha; sair da página com edições pendentes pede confirmação.
   useEffect(() => {
-    itemsRef.current = items;
-  }, [items]);
-  // Ordem (ids) que o servidor conhece: só persiste um arraste quando ela muda.
-  const savedOrder = useRef(initialLinks.map((l) => l.id).join(","));
+    if (notice?.kind !== "ok") return;
+    const t = setTimeout(() => setNotice(null), 2200);
+    return () => clearTimeout(t);
+  }, [notice]);
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty]);
 
-  // Dados novos do servidor (router.refresh): links salvos seguem o servidor, rascunhos ficam onde estão.
-  const [serverLinks, setServerLinks] = useState(initialLinks);
-  if (initialLinks !== serverLinks) {
-    setServerLinks(initialLinks);
-    const byId = new Map(initialLinks.map((l) => [l.id, l]));
-    const kept = items.flatMap((it) => {
-      if (!it.id) return [it];
-      const s = byId.get(it.id);
-      byId.delete(it.id);
-      // Mantém a key do item (um rascunho salvo continua com "draft-N"): não remonta a linha.
-      return s ? [{ ...fromServer(s), key: it.key }] : [];
-    });
-    setItems([...kept, ...[...byId.values()].map(fromServer)]);
-  }
-
-  const patch = (key: string, data: Partial<Item>) =>
-    setItems((list) => list.map((it) => (it.key === key ? { ...it, ...data } : it)));
+  const edit = (fn: (list: Item[]) => Item[]) => {
+    setDraft((d) => fn(d ?? savedItems));
+    if (notice) setNotice(null);
+  };
+  const patch = (key: string, data: Partial<Item>) => {
+    edit((list) => list.map((it) => (it.key === key ? { ...it, ...data } : it)));
+    if (errors[key]) {
+      setErrors((e) => {
+        const next = { ...e };
+        delete next[key];
+        return next;
+      });
+    }
+  };
 
   const counts: Record<string, number> = {};
   for (const it of items) counts[it.platform] = (counts[it.platform] ?? 0) + 1;
-  const visible = items.filter((i) => i.id && i.isActive).length;
+  const visible = items.filter((i) => i.isActive).length;
   const full = items.length >= MAX_LINKS;
 
   /** Clicou num ícone do seletor: cria um retângulo novo, já com o campo de link em foco. */
@@ -100,89 +115,51 @@ export default function SocialLinksEditor({ links: initialLinks }: { links: Serv
       return;
     }
     const key = `draft-${++draftSeq.current}`;
-    setItems((list) => [...list, { key, id: null, platform, label: "", url: "", isActive: true }]);
+    edit((list) => [...list, { key, id: null, platform, label: "", url: "", isActive: true }]);
     setFocusKey(key);
+  };
+
+  const remove = (item: Item) => edit((list) => list.filter((i) => i.key !== item.key));
+
+  const discard = () => {
+    setDraft(null);
+    setErrors({});
     setNotice(null);
   };
 
-  /** Persiste a ordem atual dos links salvos (rascunhos não entram). */
-  const persistOrder = (list: Item[]) => {
-    const ids = savedIds(list);
-    const joined = ids.join(",");
-    if (ids.length === 0 || joined === savedOrder.current) return;
-    const previous = savedOrder.current;
-    savedOrder.current = joined;
-    startTransition(async () => {
-      const res = await updateSocialLinksOrder(ids);
-      if (!res.ok) {
-        savedOrder.current = previous;
-        setNotice({ kind: "error", text: res.error });
-      }
-      router.refresh();
-    });
-  };
-
-  /** Rascunho vira registro novo; link salvo só atualiza URL/rótulo. Retorna a mensagem de erro, se houver. */
-  const save = async (item: Item, data: { url?: string; label?: string }): Promise<string | null> => {
-    if (!item.id) {
-      // Estado mais recente do rascunho (o olho pode ter sido clicado depois deste render).
-      const current = itemsRef.current.find((it) => it.key === item.key) ?? item;
-      const res = await addSocialLink({
-        platform: item.platform,
-        label: data.label ?? current.label,
-        url: data.url ?? current.url,
-        isActive: current.isActive,
-      });
-      if (!res.ok) return res.fieldErrors?.url?.[0] ?? res.fieldErrors?.label?.[0] ?? res.error;
-      const id = res.data!.id;
-      // A key continua a mesma: o React não desmonta a linha (foco e campo de rótulo ficam como estavam).
-      const next = itemsRef.current.map((it) => (it.key === item.key ? { ...it, ...data, id } : it));
-      itemsRef.current = next;
-      setItems(next);
-      setNotice({ kind: "ok", text: `${platformName(item.platform)} adicionado.` });
-      // O servidor coloca o link novo no fim: ajusta a ordem escolhida antes de salvar.
-      savedOrder.current = [...savedOrder.current.split(",").filter(Boolean), id].join(",");
-      persistOrder(next);
-      router.refresh();
-      return null;
-    }
-    const res = await updateSocialLink(item.id, data);
-    if (!res.ok) return res.fieldErrors?.url?.[0] ?? res.fieldErrors?.label?.[0] ?? res.error;
-    patch(item.key, data);
-    router.refresh();
-    return null;
-  };
-
-  const toggle = (item: Item) => {
-    patch(item.key, { isActive: !item.isActive });
-    if (!item.id) return;
-    const id = item.id;
-    startTransition(async () => {
-      const res = await toggleSocialLink(id, !item.isActive);
-      if (!res.ok) {
-        patch(item.key, { isActive: item.isActive });
-        setNotice({ kind: "error", text: res.error });
-      } else router.refresh();
-    });
-  };
-
-  const remove = (item: Item) => {
-    if (!item.id) {
-      setItems((list) => list.filter((i) => i.key !== item.key));
+  const save = () => {
+    const list = items.map((it) => ({ ...it, url: normalizeUrl(it.url), label: it.label.trim() }));
+    const missing = Object.fromEntries(list.filter((it) => !it.url).map((it) => [it.key, "Cole o link desta rede."]));
+    if (Object.keys(missing).length > 0) {
+      setErrors(missing);
+      setNotice({ kind: "error", text: "Há rede sem link: cole o link ou exclua-a." });
       return;
     }
-    if (!window.confirm(`Remover ${item.label || platformName(item.platform)}?`)) return;
-    const id = item.id;
+    setNotice(null);
     startTransition(async () => {
-      const res = await deleteSocialLink(id);
-      if (res.ok) {
-        setItems((list) => list.filter((i) => i.key !== item.key));
-        savedOrder.current = savedOrder.current.split(",").filter((x) => x && x !== id).join(",");
-        setNotice({ kind: "ok", text: res.message ?? "Removido." });
-        router.refresh();
-      } else setNotice({ kind: "error", text: res.error });
+      const res = await saveSocialLinks(
+        list.map(({ id, platform, label, url, isActive }) => ({ id, platform, label, url, isActive })),
+      );
+      if (!res.ok) {
+        // Erros por linha chegam como "<posição>.url" / "<posição>.label".
+        const rows: Record<string, string> = {};
+        for (const [path, messages] of Object.entries(res.fieldErrors ?? {})) {
+          const item = list[Number(path.split(".")[0])];
+          if (item && messages[0]) rows[item.key] ??= messages[0];
+        }
+        setErrors(rows);
+        setNotice({ kind: "error", text: res.error });
+        return;
+      }
+      setAfterSave({ source: serverLinks, list: res.data ?? [] });
+      setDraft(null);
+      setErrors({});
+      setNotice({ kind: "ok", text: res.message ?? "Redes salvas." });
+      router.refresh();
     });
   };
+
+  const barState = pending ? "saving" : notice?.kind === "error" ? "error" : dirty ? "dirty" : (notice?.kind ?? null);
 
   return (
     <section id="redes" aria-labelledby="redes-titulo" className={`${panelClass} p-5 sm:p-10`}>
@@ -237,10 +214,6 @@ export default function SocialLinksEditor({ links: initialLinks }: { links: Serv
       <div className="mt-6">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm font-semibold text-white">Suas redes</p>
-          <div className="flex min-h-5 items-center gap-2">
-            {pending && <Loader2 className="size-3.5 animate-spin text-neutral-400" aria-label="Salvando" />}
-            {notice && <NoticeLine notice={notice} />}
-          </div>
         </div>
 
         {items.length === 0 ? (
@@ -249,18 +222,22 @@ export default function SocialLinksEditor({ links: initialLinks }: { links: Serv
           </p>
         ) : (
           <>
-            <Reorder.Group axis="y" values={items} onReorder={setItems} as="ol" className="space-y-3">
+            <Reorder.Group
+              axis="y"
+              values={items}
+              onReorder={(next: Item[]) => edit(() => next)}
+              as="ol"
+              className="space-y-3"
+            >
               {items.map((item, i) => (
                 <LinkRow
                   key={item.key}
                   item={item}
                   position={i + 1}
                   autoFocus={focusKey === item.key}
-                  onSave={(data) => save(item, data)}
-                  onLocalLabel={(label) => patch(item.key, { label })}
-                  onToggle={() => toggle(item)}
+                  error={errors[item.key] ?? null}
+                  onChange={(data) => patch(item.key, data)}
                   onRemove={() => remove(item)}
-                  onDragEnd={() => persistOrder(itemsRef.current)}
                 />
               ))}
             </Reorder.Group>
@@ -270,6 +247,8 @@ export default function SocialLinksEditor({ links: initialLinks }: { links: Serv
           </>
         )}
       </div>
+
+      <SaveBar section="redes" state={barState} message={notice?.text} onSave={save} onDiscard={discard} />
     </section>
   );
 }
@@ -278,80 +257,32 @@ function LinkRow({
   item,
   position,
   autoFocus,
-  onSave,
-  onLocalLabel,
-  onToggle,
+  error,
+  onChange,
   onRemove,
-  onDragEnd,
 }: {
   item: Item;
   position: number;
   autoFocus: boolean;
-  onSave: (data: { url?: string; label?: string }) => Promise<string | null>;
-  onLocalLabel: (label: string) => void;
-  onToggle: () => void;
+  error: string | null;
+  onChange: (data: Partial<Item>) => void;
   onRemove: () => void;
-  onDragEnd: () => void;
 }) {
   const controls = useDragControls();
-  const [url, setUrl] = useState(item.url);
-  const [label, setLabel] = useState(item.label);
   const [editingLabel, setEditingLabel] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  // Esc dispara um blur logo em seguida; o blur ainda enxerga o valor editado (setState é assíncrono).
-  // Esta flag faz esse blur ser ignorado em vez de salvar justamente o que foi cancelado.
-  const cancelingRef = useRef(false);
-
-  // O valor mudou fora deste campo (outra aba, sanitização do servidor): adota se não houver edição pendente.
-  const [base, setBase] = useState({ url: item.url, label: item.label });
-  if (base.url !== item.url || base.label !== item.label) {
-    if (url === base.url) setUrl(item.url);
-    if (label === base.label) setLabel(item.label);
-    setBase({ url: item.url, label: item.label });
-  }
+  // Valor ao abrir o campo: Esc volta a ele.
+  const [before, setBefore] = useState({ url: item.url, label: item.label });
 
   const name = platformName(item.platform);
   const isDraft = !item.id;
 
-  const commitUrl = async () => {
-    if (cancelingRef.current) {
-      cancelingRef.current = false;
-      return setError(null);
-    }
-    const next = normalizeUrl(url);
-    if (next !== url) setUrl(next);
-    if (!next) return setError(isDraft ? null : "Informe o link.");
-    if (!isDraft && next === item.url) return setError(null);
-    setSaving(true);
-    const err = await onSave({ url: next, label: label.trim() });
-    setSaving(false);
-    setError(err);
-  };
-
-  const commitLabel = async () => {
-    setEditingLabel(false);
-    if (cancelingRef.current) {
-      cancelingRef.current = false;
-      return;
-    }
-    const next = label.trim();
-    if (next !== label) setLabel(next);
-    if (next === item.label) return;
-    if (isDraft) return onLocalLabel(next);
-    const err = await onSave({ label: next });
-    setError(err);
-    if (err) setLabel(item.label);
-  };
-
-  /** Enter salva (via blur); Esc desfaz a edição. */
-  const keys = (reset: () => void) => (e: KeyboardEvent<HTMLInputElement>) => {
+  /** Enter fecha o campo; Esc desfaz o que foi digitado nele. */
+  const keys = (field: "url" | "label") => (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") {
       e.preventDefault();
       e.currentTarget.blur();
     } else if (e.key === "Escape") {
-      reset();
-      cancelingRef.current = true;
+      onChange({ [field]: before[field] });
       e.currentTarget.blur();
     }
   };
@@ -362,7 +293,6 @@ function LinkRow({
       as="li"
       dragListener={false}
       dragControls={controls}
-      onDragEnd={onDragEnd}
       whileDrag={{ scale: 1.015, boxShadow: "0 20px 40px -12px rgba(0,0,0,0.6)" }}
       className={cn(
         cardClass,
@@ -389,8 +319,8 @@ function LinkRow({
             <span className="ml-2 font-mono text-[10px] text-neutral-500 tabular-nums">#{position}</span>
           </p>
           <p className="truncate text-[11px] text-neutral-500">
-            {isDraft
-              ? "Não salvo — cole o link abaixo"
+            {isDraft && !item.url
+              ? "Nova — cole o link abaixo"
               : item.isActive
                 ? item.label
                   ? `${name} · visível`
@@ -406,7 +336,10 @@ function LinkRow({
           >
             <Pencil className="size-3.5" />
           </RowButton>
-          <RowButton label={item.isActive ? "Ocultar no perfil" : "Mostrar no perfil"} onClick={onToggle}>
+          <RowButton
+            label={item.isActive ? "Ocultar no perfil" : "Mostrar no perfil"}
+            onClick={() => onChange({ isActive: !item.isActive })}
+          >
             {item.isActive ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
           </RowButton>
           <RowButton label="Excluir" onClick={onRemove} danger>
@@ -418,10 +351,11 @@ function LinkRow({
       {/* Rótulo (aberto pelo lápis) */}
       {editingLabel && (
         <input
-          value={label}
-          onChange={(e) => setLabel(e.target.value)}
-          onBlur={commitLabel}
-          onKeyDown={keys(() => setLabel(item.label))}
+          value={item.label}
+          onChange={(e) => onChange({ label: e.target.value })}
+          onFocus={() => setBefore((b) => ({ ...b, label: item.label }))}
+          onBlur={() => setEditingLabel(false)}
+          onKeyDown={keys("label")}
           maxLength={40}
           autoFocus
           placeholder={`Rótulo (ex.: ${name} pessoal)`}
@@ -433,13 +367,14 @@ function LinkRow({
       {/* Campo do link */}
       <div className="relative mt-3">
         <input
-          value={url}
-          onChange={(e) => {
-            setUrl(e.target.value);
-            if (error) setError(null);
+          value={item.url}
+          onChange={(e) => onChange({ url: e.target.value })}
+          onFocus={() => setBefore((b) => ({ ...b, url: item.url }))}
+          onBlur={() => {
+            const next = normalizeUrl(item.url);
+            if (next !== item.url) onChange({ url: next });
           }}
-          onBlur={commitUrl}
-          onKeyDown={keys(() => setUrl(item.url))}
+          onKeyDown={keys("url")}
           autoFocus={autoFocus}
           type="url"
           inputMode="url"
@@ -448,9 +383,8 @@ function LinkRow({
           placeholder={`Link do seu ${name} (https://…)`}
           aria-label={`Link de ${name}`}
           aria-invalid={!!error}
-          className={cn(inputBase, error ? inputErr : inputOk, "pr-10")}
+          className={cn(inputBase, error ? inputErr : inputOk)}
         />
-        {saving && <Loader2 className="absolute top-1/2 right-3.5 size-4 -translate-y-1/2 animate-spin text-neutral-400" />}
       </div>
       {error && <p className="mt-1.5 text-xs text-red-300">{error}</p>}
     </Reorder.Item>

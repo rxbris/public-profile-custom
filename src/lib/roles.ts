@@ -1,29 +1,64 @@
 /**
- * Privilégios e banimento, compartilhados por servidor, cliente e scripts CLI (sem "server-only").
+ * Cargos, permissões da equipe e banimento, compartilhados por servidor, cliente e scripts CLI
+ * (sem "server-only").
  *
- * Hierarquia: MEMBER < PREMIUM < ULTRA. Para liberar uma personalização só para Premium (ou acima),
- * use `hasPrivilege(role, "PREMIUM")` no servidor (Server Action/rota) e, opcionalmente, no cliente
- * para esconder/travar o controle. A checagem que vale é sempre a do servidor.
+ * Cargo = quem administra o site: MEMBER < MODERATOR < ULTRA. Premium NÃO é cargo (ver
+ * src/lib/premium.ts): é uma concessão à parte, para que pagamento nenhum mexa no cargo.
+ *
+ * Para proteger uma ação da equipe, use `can(role, "permissão")` no servidor (Server Action/rota);
+ * no cliente serve só para esconder botões. A checagem que vale é sempre a do servidor.
  */
 
-export type Role = "MEMBER" | "PREMIUM" | "ULTRA";
+export type Role = "MEMBER" | "MODERATOR" | "ULTRA";
 
-/** Privilégios que o painel Admin pode atribuir. ULTRA nunca está aqui. */
-export const ASSIGNABLE_ROLES = ["MEMBER", "PREMIUM"] as const satisfies readonly Role[];
+/** Cargos que a conta Ultra pode dar pelo painel. ULTRA nunca está aqui. */
+export const ASSIGNABLE_ROLES = ["MEMBER", "MODERATOR"] as const satisfies readonly Role[];
 export type AssignableRole = (typeof ASSIGNABLE_ROLES)[number];
 
 export const ROLE_LABELS: Record<Role, string> = {
   MEMBER: "Membro",
-  PREMIUM: "Premium",
+  MODERATOR: "Moderador",
   ULTRA: "Ultra",
 };
 
-const RANK: Record<Role, number> = { MEMBER: 0, PREMIUM: 1, ULTRA: 2 };
+const RANK: Record<Role, number> = { MEMBER: 0, MODERATOR: 1, ULTRA: 2 };
 
 /** true quando `role` é igual ou superior a `required`. */
 export function hasPrivilege(role: Role, required: Role): boolean {
   return RANK[role] >= RANK[required];
 }
+
+/**
+ * O que cada cargo da equipe pode fazer na aba Admin. Para dar ou tirar um poder dos moderadores,
+ * basta mudar a lista aqui: servidor e painel leem desta tabela.
+ */
+export const PERMISSIONS = {
+  "users.view": ["MODERATOR", "ULTRA"], // ver a lista de contas
+  "users.ban": ["MODERATOR", "ULTRA"], // banir e desbanir
+  "users.badges": ["MODERATOR", "ULTRA"], // dar e tirar badges
+  "audit.view": ["MODERATOR", "ULTRA"], // ver o log de auditoria
+  "users.create": ["ULTRA"], // cadastrar contas
+  "users.delete": ["ULTRA"], // excluir contas
+  "users.role": ["ULTRA"], // nomear e remover moderadores
+  "premium.manage": ["ULTRA"], // dar e tirar Premium manual
+} as const satisfies Record<string, readonly Role[]>;
+export type Permission = keyof typeof PERMISSIONS;
+
+export function can(role: Role, permission: Permission): boolean {
+  return (PERMISSIONS[permission] as readonly Role[]).includes(role);
+}
+
+/**
+ * Hierarquia de alvos: só se age sobre quem tem cargo MENOR que o seu. Moderador não age sobre
+ * outro moderador nem sobre a conta Ultra; ninguém age sobre a conta Ultra.
+ */
+export function outranks(actor: Role, target: Role): boolean {
+  return RANK[actor] > RANK[target];
+}
+
+/** Motivo obrigatório das ações da equipe (vai para o log de auditoria). */
+export const REASON_MIN = 3;
+export const REASON_MAX = 200;
 
 export type BanFields = { bannedAt: Date | null; banExpiresAt: Date | null };
 

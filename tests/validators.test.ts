@@ -98,3 +98,37 @@ test("changePasswordSchema exige confirmação igual, nova diferente da atual e 
   // Campos extras (ex.: userId de outra conta) são recusados.
   assert.equal(changePasswordSchema.safeParse({ ...ok, userId: "x" }).success, false);
 });
+
+test("socialLinksSaveSchema validates the whole list and rejects duplicates", async () => {
+  const { socialLinksSaveSchema } = await import("@/lib/validators");
+  const id = "6f1c1b7e-1d2a-4c3b-9a8e-0f1e2d3c4b5a";
+  const ok = socialLinksSaveSchema.safeParse([
+    { id, platform: "github", label: "", url: "https://github.com/rubris", isActive: true },
+    { id: null, platform: "x", label: "<b>X</b>", url: "https://x.com/rubris", isActive: false },
+  ]);
+  assert.equal(ok.success, true);
+  assert.equal(ok.success && ok.data[1].label, "X");
+  const dup = { id, platform: "github", label: "", url: "https://github.com/a", isActive: true };
+  assert.equal(socialLinksSaveSchema.safeParse([dup, dup]).success, false);
+  const bad = socialLinksSaveSchema.safeParse([{ id: null, platform: "x", label: "", url: "javascript:alert(1)", isActive: true }]);
+  assert.equal(bad.success, false);
+  assert.ok(!bad.success && bad.error.issues.some((i) => i.path.join(".") === "0.url"));
+  const many = Array.from({ length: 21 }, () => ({ id: null, platform: "x", label: "", url: "https://x.com", isActive: true }));
+  assert.equal(socialLinksSaveSchema.safeParse(many).success, false);
+});
+
+test("tracksSaveSchema requires a file for new tracks and caps the playlist", async () => {
+  const { tracksSaveSchema } = await import("@/lib/validators");
+  const file = { key: "audio/abc.mp3", token: "t" };
+  assert.equal(tracksSaveSchema.safeParse({ tracks: [{ id: null, title: "a", artist: "" }], shuffleTracks: false }).success, false);
+  assert.equal(
+    tracksSaveSchema.safeParse({ tracks: [{ id: null, title: "a", artist: "", audio: file, cover: null }], shuffleTracks: true }).success,
+    true,
+  );
+  const six = Array.from({ length: 6 }, () => ({ id: null, title: "", artist: "", audio: file }));
+  assert.equal(tracksSaveSchema.safeParse({ tracks: six, shuffleTracks: false }).success, false);
+  assert.equal(
+    tracksSaveSchema.safeParse({ tracks: [], shuffleTracks: false, profileId: "other" }).success,
+    false,
+  );
+});

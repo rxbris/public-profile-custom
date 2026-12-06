@@ -58,7 +58,10 @@ export function MobileMenu({ user }: Props) {
           aria-controls="menu-mobile"
           aria-label={open ? "Fechar menu" : "Abrir menu"}
           onClick={() => setOpen((v) => !v)}
-          className="flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.06] py-1.5 pr-4 pl-1.5 text-[1.1rem] font-medium text-white transition hover:bg-white/10"
+          // Logado em tela estreita (até ~460px) não cabe logo + "Dashboard" na mesma linha: fica só a foto.
+          className={`flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.06] py-1.5 pr-4 pl-1.5 text-[1.1rem] font-medium text-white transition hover:bg-white/10 ${
+            user ? "max-[460px]:pr-1.5" : ""
+          } ${user && open ? "max-[460px]:border-white/30" : ""}`}
         >
           {user ? (
             // eslint-disable-next-line @next/next/no-img-element -- avatar pode ser GIF/URL arbitrária do R2
@@ -78,12 +81,16 @@ export function MobileMenu({ user }: Props) {
               </span>
             </span>
           )}
-          {user ? "Dashboard" : "Menu"}
-          {user && (
-            <ChevronDown
-              className={`size-[1.25rem] text-neutral-400 transition duration-300 ${open ? "rotate-180" : ""}`}
-              aria-hidden
-            />
+          {user ? (
+            <span className="flex items-center gap-2 max-[460px]:hidden">
+              Dashboard
+              <ChevronDown
+                className={`size-[1.25rem] text-neutral-400 transition duration-300 ${open ? "rotate-180" : ""}`}
+                aria-hidden
+              />
+            </span>
+          ) : (
+            "Menu"
           )}
         </button>
       </div>
@@ -148,13 +155,20 @@ export function MobileMenu({ user }: Props) {
                 />
               </div>
             ) : (
-              <div {...stagger(NAV_LINKS.length)}>
+              <div {...stagger(NAV_LINKS.length)} className={`grid grid-cols-2 gap-2 ${stagger(NAV_LINKS.length).className}`}>
                 <Link
                   href="/login"
                   onClick={close}
-                  className="flex items-center justify-center gap-2 rounded-2xl bg-white px-4 py-3 text-sm font-semibold text-neutral-950 transition hover:bg-neutral-200"
+                  className="flex items-center justify-center rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3 text-sm font-semibold text-white transition hover:bg-white/10"
                 >
                   Login
+                </Link>
+                <Link
+                  href="/login?criar="
+                  onClick={close}
+                  className="flex items-center justify-center gap-2 rounded-2xl bg-white px-4 py-3 text-sm font-semibold text-neutral-950 transition hover:bg-neutral-200"
+                >
+                  Criar perfil
                   <ArrowRight className="size-4" aria-hidden />
                 </Link>
               </div>

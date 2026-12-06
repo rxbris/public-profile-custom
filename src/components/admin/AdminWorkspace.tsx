@@ -3,10 +3,10 @@
 import dynamic from "next/dynamic";
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
-import { AdminTabPanel, useAdminTab, type SectionId } from "./AdminTabs";
+import { AdminTabPanel, canSeeSection, useAdminTab, type SectionId } from "./AdminTabs";
 import { WelcomePanel } from "./WelcomePanel";
 import { eyebrowClass, panelClass } from "./ui";
-import type { AdminTrack, AdminUserRow, BackgroundKind } from "@/types";
+import type { AdminTrack, AdminUserRow, AuditLogRow, BackgroundKind } from "@/types";
 import type { BackgroundEffect } from "@/lib/background-effects";
 import type { CardSurface, PresenceSurface } from "@/lib/card-surface";
 import type { BadgeId } from "@/lib/badges";
@@ -25,12 +25,18 @@ const MediaManager = dynamic(() => import("./MediaManager"), { loading: () => <T
 const ProfileEditor = dynamic(() => import("./ProfileEditor"), { loading: () => <TabLoading /> });
 const SocialLinksEditor = dynamic(() => import("./SocialLinksEditor"), { loading: () => <TabLoading /> });
 const UsersAdmin = dynamic(() => import("./UsersAdmin").then((m) => m.UsersAdmin), { loading: () => <TabLoading /> });
+const PremiumPlans = dynamic(() => import("./PremiumPlans"), { loading: () => <TabLoading /> });
+const AuditLogPanel = dynamic(() => import("./AuditLogPanel").then((m) => m.AuditLogPanel), { loading: () => <TabLoading /> });
 
 type Props = {
   username: string;
   role: Role;
-  isUltra: boolean;
+  /** Premium (ou Ultra) da própria conta. */
+  premium: boolean;
+  /** Lista de contas: vazia para quem não é da equipe. */
   users: AdminUserRow[];
+  /** Primeira página do log de auditoria: null para quem não pode ver. */
+  audit: { rows: AuditLogRow[]; hasMore: boolean } | null;
   storageEnabled: boolean;
   badges: BadgeId[];
   nextNameChangeAt: string | null;
@@ -83,8 +89,9 @@ type Props = {
 export function AdminWorkspace({
   username,
   role,
-  isUltra,
+  premium,
   users,
+  audit,
   storageEnabled,
   badges,
   nextNameChangeAt,
@@ -110,9 +117,15 @@ export function AdminWorkspace({
 
   return (
     <main className="min-w-0 flex-1 pb-20 lg:pt-16">
-      {isUltra && mounted("admin") && (
+      {canSeeSection("admin", role) && mounted("admin") && (
         <AdminTabPanel id="admin">
-          <UsersAdmin users={users} />
+          <UsersAdmin users={users} viewerRole={role} />
+        </AdminTabPanel>
+      )}
+
+      {audit && canSeeSection("auditoria", role) && mounted("auditoria") && (
+        <AdminTabPanel id="auditoria">
+          <AuditLogPanel initial={audit} />
         </AdminTabPanel>
       )}
 
@@ -121,6 +134,7 @@ export function AdminWorkspace({
           <WelcomePanel
             username={username}
             role={role}
+            premium={premium}
             displayName={welcome.displayName}
             avatarUrl={welcome.avatarUrl}
             hasHalo={welcome.hasHalo}
@@ -157,7 +171,7 @@ export function AdminWorkspace({
         <AdminTabPanel id="identidade">
           <ProfileEditor
             username={username}
-            role={role}
+            premium={premium}
             badges={badges}
             nextNameChangeAt={nextNameChangeAt}
             profile={identity}
@@ -168,6 +182,12 @@ export function AdminWorkspace({
       {mounted("redes") && (
         <AdminTabPanel id="redes">
           <SocialLinksEditor links={socialLinks} />
+        </AdminTabPanel>
+      )}
+
+      {mounted("premium") && (
+        <AdminTabPanel id="premium">
+          <PremiumPlans premium={premium} />
         </AdminTabPanel>
       )}
     </main>

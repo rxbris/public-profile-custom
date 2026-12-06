@@ -9,7 +9,7 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import type { MediaMime } from "@/lib/media-rules";
+import { ALLOWED_BY_KIND as ALLOWED, maxBytesFor as maxBytes, type MediaMime } from "@/lib/media-rules";
 import { jwtSecret, safeEqual } from "@/lib/secret";
 import type { UploadKind } from "@/types";
 
@@ -311,4 +311,27 @@ export async function deleteObject(key: string): Promise<void> {
 export async function deleteByPublicUrl(url: string | null | undefined): Promise<void> {
   const key = keyFromPublicUrl(url);
   if (key) await deleteObject(key);
+}
+
+/**
+ * Confere um arquivo já enviado: existe no armazenamento, os magic bytes batem com a extensão da chave,
+ * o formato é permitido para o tipo de mídia e o tamanho está no limite. Usado no "commit" do upload e
+ * de novo ao salvar uma mídia preparada (o arquivo pode ter sido trocado no bucket nesse meio tempo).
+ */
+export async function inspectUpload(
+  key: string,
+  kind: UploadKind,
+): Promise<{ status: "missing" } | { status: "invalid" } | { status: "ok"; mime: MediaMime }> {
+  const object = await readObjectHead(key);
+  if (!object) return { status: "missing" };
+  const declared = mimeFromKey(key);
+  const sniffed = sniffMime(object.head, declared);
+  const valid =
+    sniffed !== null && sniffed === declared && ALLOWED[kind].includes(sniffed) && object.size <= maxBytes(sniffed);
+  return valid && sniffed ? { status: "ok", mime: sniffed } : { status: "invalid" };
+}
+
+/** Tipo do plano de fundo a partir do formato real do arquivo. */
+export function backgroundTypeFor(mime: MediaMime): "GIF" | "VIDEO" | "IMAGE" {
+  return mime === "image/gif" ? "GIF" : mime.startsWith("video/") ? "VIDEO" : "IMAGE";
 }

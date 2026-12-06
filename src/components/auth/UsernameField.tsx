@@ -1,40 +1,24 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
 import { Check, Loader2, X } from "lucide-react";
-import { checkUsername, type UsernameStatus } from "@/actions/auth";
+import { useUsernameCheck } from "@/hooks/useUsernameCheck";
 import { cn } from "@/lib/utils";
-
-type State = { kind: "idle" } | { kind: "checking" } | ({ kind: "done" } & UsernameStatus);
 
 /**
  * Nome de usuário com checagem ao vivo (400 ms depois da última tecla). Só informa: quem decide é o
  * servidor, de novo, na hora de criar a conta.
  */
-export function UsernameField({ inputClass, error }: { inputClass: string; error?: string }) {
-  const [value, setValue] = useState("");
-  const [state, setState] = useState<State>({ kind: "idle" });
-  const latest = useRef("");
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-
-  useEffect(() => () => clearTimeout(timer.current), []);
-
-  const onChange = (next: string) => {
-    setValue(next);
-    const v = next.trim();
-    latest.current = v;
-    clearTimeout(timer.current);
-    if (v.length < 3) {
-      setState({ kind: "idle" });
-      return;
-    }
-    setState({ kind: "checking" });
-    timer.current = setTimeout(async () => {
-      const res = await checkUsername(v);
-      // Respostas fora de ordem (digitação rápida) são ignoradas.
-      if (latest.current === v) setState({ kind: "done", ...res });
-    }, 400);
-  };
+export function UsernameField({
+  inputClass,
+  error,
+  initialValue = "",
+}: {
+  inputClass: string;
+  error?: string;
+  /** Nome vindo da página inicial: já começa checando a disponibilidade. */
+  initialValue?: string;
+}) {
+  const { value, state, onChange } = useUsernameCheck(initialValue);
 
   const bad = !!error || (state.kind === "done" && !state.available);
   const message =

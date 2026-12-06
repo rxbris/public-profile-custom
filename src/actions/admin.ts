@@ -6,29 +6,35 @@ import { prisma } from "@/lib/db";
 import { EmailRequiredError, getAuthorizedProfile, requireAuth, UnauthorizedError } from "@/lib/auth";
 import { runAction } from "@/lib/action-utils";
 import { nextNameChangeAt } from "@/lib/display-name";
-import { deleteByPublicUrl } from "@/lib/storage";
+import {
+  backgroundTypeFor,
+  deleteByPublicUrl,
+  deleteObject,
+  inspectUpload,
+  isValidObjectKey,
+  publicUrlFor,
+  verifyUploadToken,
+} from "@/lib/storage";
+import { BACKGROUND_EFFECTS } from "@/lib/background-effects";
 import { revalidateProfilePages } from "@/lib/revalidate";
 import {
   fieldErrorsOf,
-  idSchema,
   profileUpdateSchema,
-  reorderSchema,
-  socialLinkSchema,
-  socialLinkUpdateSchema,
-  trackUpdateSchema,
+  socialLinksSaveSchema,
+  stagedUploadSchema,
+  tracksSaveSchema,
 } from "@/lib/validators";
-import { MAX_TRACKS, type ActionResult, type AdminTrack, type PublicSocialLink } from "@/types";
+import type { ActionResult, AdminSocialLink, AdminTrack, UploadKind } from "@/types";
 
-// Mídias do perfil: só entram por /api/upload (posse verificada) e saem por removeMedia.
+// Mídias do perfil: só entram pelo painel como arquivo preparado em /api/upload (posse verificada).
 const PROFILE_MEDIA_KINDS = ["background", "avatar", "cursor"] as const;
 const MEDIA_FIELD_BY_KIND: Record<(typeof PROFILE_MEDIA_KINDS)[number], "backgroundUrl" | "avatarUrl" | "customCursorUrl"> = {
   background: "backgroundUrl",
   avatar: "avatarUrl",
   cursor: "customCursorUrl",
 };
-
-const MAX_LINKS = 20;
-const ORPHAN_TRACK_MS = 60 * 60 * 1000;
+/** Tudo que o painel envia como arquivo preparado (e que "Redefinir" pode descartar). */
+const STAGEABLE_KINDS = [...PROFILE_MEDIA_KINDS, "audio", "audioCover"] as const;
 
 /**
  * Executa `fn` numa transação com um lock exclusivo por perfil (advisory lock do PostgreSQL, liberado
@@ -40,19 +46,6 @@ function withProfileLock<T>(profileId: string, fn: (tx: Prisma.TransactionClient
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${profileId}))`;
     return fn(tx);
   });
-}
-
-/** Próximo orderIndex (fim da lista) de links ou faixas do perfil. */
-async function nextOrderIndex(
-  model: Prisma.TransactionClient["socialLink"] | Prisma.TransactionClient["track"],
-  profileId: string,
-): Promise<number> {
-  const last = await (model as Prisma.TransactionClient["track"]).findFirst({
-    where: { profileId },
-    orderBy: { orderIndex: "desc" },
-    select: { orderIndex: true },
-  });
-  return (last?.orderIndex ?? -1) + 1;
 }
 
 /**
@@ -108,7 +101,7 @@ export async function updateProfile(input: unknown): Promise<ActionResult> {
     if (data.displayName !== undefined) {
       const auth = await getAuthorizedProfile(); // memoizado: mesma consulta do authorizedProfileId
       if (auth && data.displayName !== auth.profile.displayName) {
-        const next = nextNameChangeAt(auth.session.role, auth.profile.displayNameChangedAt);
+        const next = nextNameChangeAt(auth.session.premium, auth.profile.displayNameChangedAt);
         if (next) {
           const when = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: "America/Sao_Paulo" }).format(next);
           return {
@@ -131,217 +124,244 @@ export async function updateProfile(input: unknown): Promise<ActionResult> {
   });
 }
 
-export async function removeMedia(kind: unknown): Promise<ActionResult> {
+// ---------------------------------------------------------------------------
+// Aba Mídia: tudo é rascunho até "Salvar" (fundo, avatar, cursor, auréola e efeito de fundo)
+// ---------------------------------------------------------------------------
+
+/** null = remover a mídia; objeto = trocar pelo arquivo preparado. */
+const mediaChangeSchema = z.union([z.null(), stagedUploadSchema]);
+const mediaChangesSchema = z
+  .object({
+    background: mediaChangeSchema.optional(),
+    avatar: mediaChangeSchema.optional(),
+    cursor: mediaChangeSchema.optional(),
+    hasHaloEffect: z.boolean().optional(),
+    backgroundEffect: z.enum(BACKGROUND_EFFECTS).optional(),
+  })
+  .strict();
+
+/**
+ * Aplica de uma vez as mudanças da aba Mídia. Cada arquivo preparado é conferido de novo (posse pelo
+ * token, chave do tipo certo, conteúdo pelos magic bytes) antes de entrar no perfil; só depois de
+ * gravar, os arquivos substituídos ou removidos saem do armazenamento.
+ */
+export async function saveMediaChanges(input: unknown): Promise<ActionResult> {
   return run(async () => {
     const profileId = await authorizedProfileId();
-    const parsedKind = z.enum(PROFILE_MEDIA_KINDS).safeParse(kind);
-    if (!parsedKind.success) return { ok: false, error: "Tipo de mídia inválido." };
+    const parsed = mediaChangesSchema.safeParse(input);
+    if (!parsed.success) return { ok: false, error: "Alterações inválidas." };
+    const changes = parsed.data;
 
-    const field = MEDIA_FIELD_BY_KIND[parsedKind.data];
-    const previous = await prisma.profile.findUnique({ where: { id: profileId }, select: { [field]: true } });
-    await prisma.profile.update({ where: { id: profileId }, data: { [field]: null } });
-    await deleteByPublicUrl(previous?.[field] as string | null | undefined);
+    const data: Prisma.ProfileUpdateInput = {};
+    for (const kind of PROFILE_MEDIA_KINDS) {
+      const change = changes[kind];
+      if (change === undefined) continue;
+      const field = MEDIA_FIELD_BY_KIND[kind];
+      if (change === null) {
+        data[field] = null;
+        continue;
+      }
+      if (!isValidObjectKey(change.key, kind) || !verifyUploadToken(change.token, profileId, kind, change.key)) {
+        return { ok: false, error: "O envio expirou. Envie o arquivo de novo." };
+      }
+      const inspected = await inspectUpload(change.key, kind);
+      if (inspected.status !== "ok") return { ok: false, error: "Arquivo não encontrado ou inválido. Envie de novo." };
+      data[field] = publicUrlFor(change.key);
+      if (kind === "background") data.backgroundType = backgroundTypeFor(inspected.mime);
+    }
+    if (changes.hasHaloEffect !== undefined) data.hasHaloEffect = changes.hasHaloEffect;
+    if (changes.backgroundEffect !== undefined) data.backgroundEffect = changes.backgroundEffect;
+    if (Object.keys(data).length === 0) return { ok: true, message: "Nada para salvar." };
 
-    await revalidateAll();
-    return { ok: true, message: "Mídia removida." };
-  });
-}
+    const previous = await prisma.profile.findUnique({
+      where: { id: profileId },
+      select: { backgroundUrl: true, avatarUrl: true, customCursorUrl: true },
+    });
+    await prisma.profile.update({ where: { id: profileId }, data });
 
-export async function addSocialLink(input: unknown): Promise<ActionResult<PublicSocialLink>> {
-  return run(async () => {
-    const profileId = await authorizedProfileId();
-    const parsed = socialLinkSchema.safeParse(input);
-    if (!parsed.success) {
-      return { ok: false, error: "Link inválido.", fieldErrors: fieldErrorsOf(parsed.error) };
+    // Depois de gravar: uma falha no armazenamento nunca deixa o perfil apontando para arquivo apagado.
+    for (const kind of PROFILE_MEDIA_KINDS) {
+      const field = MEDIA_FIELD_BY_KIND[kind];
+      if (field in data && previous?.[field] && previous[field] !== data[field]) await deleteByPublicUrl(previous[field]);
     }
 
-    // Contagem + posição + criação sob o lock do perfil: cliques simultâneos não passam do limite
-    // nem geram orderIndex repetido.
-    const link = await withProfileLock(profileId, async (tx) => {
-      if ((await tx.socialLink.count({ where: { profileId } })) >= MAX_LINKS) return null;
-      return tx.socialLink.create({
-        data: {
-          profileId,
-          platform: parsed.data.platform,
-          iconName: parsed.data.platform,
-          label: parsed.data.label ?? null,
-          url: parsed.data.url,
-          // Rascunho marcado como oculto já nasce oculto (não aparece nem por um instante na bio).
-          isActive: parsed.data.isActive ?? true,
-          orderIndex: await nextOrderIndex(tx.socialLink, profileId),
-        },
-        select: { id: true, platform: true, label: true, url: true, iconName: true },
+    await revalidateAll();
+    return { ok: true, message: "Alterações salvas." };
+  });
+}
+
+/** Confere um arquivo preparado (posse pelo token, chave do tipo certo, magic bytes). Devolve a URL pública. */
+async function checkStagedUpload(
+  profileId: string,
+  kind: UploadKind,
+  file: { key: string; token: string },
+): Promise<string | null> {
+  if (!isValidObjectKey(file.key, kind) || !verifyUploadToken(file.token, profileId, kind, file.key)) return null;
+  const inspected = await inspectUpload(file.key, kind);
+  return inspected.status === "ok" ? publicUrlFor(file.key) : null;
+}
+
+/** "Redefinir" com um arquivo preparado e não salvo: tira o arquivo do armazenamento. */
+export async function discardStagedUpload(kind: unknown, input: unknown): Promise<ActionResult> {
+  return run(async () => {
+    const profileId = await authorizedProfileId();
+    const parsedKind = z.enum(STAGEABLE_KINDS).safeParse(kind);
+    const parsed = stagedUploadSchema.safeParse(input);
+    if (!parsedKind.success || !parsed.success) return { ok: false, error: "Arquivo inválido." };
+    const { key, token } = parsed.data;
+    const uploadKind = parsedKind.data;
+    // Só com o token de posse; e nunca um arquivo que já está em uso no perfil ou numa música.
+    if (!isValidObjectKey(key, uploadKind) || !verifyUploadToken(token, profileId, uploadKind, key)) {
+      return { ok: true };
+    }
+    const url = publicUrlFor(key);
+    let inUse: boolean;
+    if (uploadKind === "audio" || uploadKind === "audioCover") {
+      const where = uploadKind === "audio" ? { profileId, audioUrl: url } : { profileId, coverUrl: url };
+      inUse = (await prisma.track.count({ where })) > 0;
+    } else {
+      const field = MEDIA_FIELD_BY_KIND[uploadKind];
+      const current = await prisma.profile.findUnique({
+        where: { id: profileId },
+        select: { backgroundUrl: true, avatarUrl: true, customCursorUrl: true },
       });
-    });
-    if (!link) return { ok: false, error: `Limite de ${MAX_LINKS} links atingido.` };
-
-    await revalidateAll();
-    return { ok: true, data: link, message: "Link adicionado." };
-  });
-}
-
-export async function updateSocialLinksOrder(orderedIds: unknown): Promise<ActionResult> {
-  return run(async () => {
-    const profileId = await authorizedProfileId();
-    const parsed = reorderSchema.safeParse(orderedIds);
-    if (!parsed.success) return { ok: false, error: "Ordem inválida." };
-
-    const owned = await prisma.socialLink.count({ where: { profileId, id: { in: parsed.data } } });
-    if (owned !== parsed.data.length) return { ok: false, error: "Links não encontrados." };
-
-    await prisma.$transaction(
-      parsed.data.map((id, index) =>
-        prisma.socialLink.update({ where: { id, profileId }, data: { orderIndex: index } }),
-      ),
-    );
-
-    await revalidateAll();
-    return { ok: true, message: "Ordem salva." };
-  });
-}
-
-export async function toggleSocialLink(id: unknown, isActive: unknown): Promise<ActionResult> {
-  return run(async () => {
-    const profileId = await authorizedProfileId();
-    const parsedId = idSchema.safeParse(id);
-    const parsedActive = z.boolean().safeParse(isActive);
-    if (!parsedId.success || !parsedActive.success) return { ok: false, error: "Dados inválidos." };
-
-    const { count } = await prisma.socialLink.updateMany({
-      where: { id: parsedId.data, profileId },
-      data: { isActive: parsedActive.data },
-    });
-    if (count === 0) return { ok: false, error: "Link não encontrado." };
-
-    await revalidateAll();
+      inUse = current?.[field] === url;
+    }
+    if (!inUse) await deleteObject(key);
     return { ok: true };
   });
 }
 
-export async function updateSocialLink(id: unknown, input: unknown): Promise<ActionResult> {
-  return run(async () => {
-    const profileId = await authorizedProfileId();
-    const parsedId = idSchema.safeParse(id);
-    if (!parsedId.success) return { ok: false, error: "ID inválido." };
-    const parsed = socialLinkUpdateSchema.safeParse(input);
-    if (!parsed.success) {
-      return { ok: false, error: "Link inválido.", fieldErrors: fieldErrorsOf(parsed.error) };
-    }
-
-    const { count } = await prisma.socialLink.updateMany({
-      where: { id: parsedId.data, profileId },
-      data: parsed.data,
-    });
-    if (count === 0) return { ok: false, error: "Link não encontrado." };
-
-    await revalidateAll();
-    return { ok: true, message: "Link atualizado." };
-  });
-}
-
-export async function deleteSocialLink(id: unknown): Promise<ActionResult> {
-  return run(async () => {
-    const profileId = await authorizedProfileId();
-    const parsed = idSchema.safeParse(id);
-    if (!parsed.success) return { ok: false, error: "ID inválido." };
-
-    const { count } = await prisma.socialLink.deleteMany({ where: { id: parsed.data, profileId } });
-    if (count === 0) return { ok: false, error: "Link não encontrado." };
-
-    await revalidateAll();
-    return { ok: true, message: "Link removido." };
-  });
-}
-
 // ---------------------------------------------------------------------------
-// Playlist (faixas do player)
+// Aba Redes: a lista inteira é salva de uma vez pela barra "Salvar"
 // ---------------------------------------------------------------------------
 
-/** Cria uma faixa vazia no fim da playlist; o arquivo e a capa são enviados depois via /api/upload. */
-export async function addTrack(): Promise<ActionResult<AdminTrack>> {
-  return run(async () => {
-    const profileId = await authorizedProfileId();
-    const track = await withProfileLock(profileId, async (tx) => {
-      // Faixas sem arquivo há mais de 1 h são restos de uploads interrompidos (aba fechada, queda de
-      // conexão): liberam o slot antes de contar. Faixa sem áudio nem aparece na bio.
-      await tx.track.deleteMany({
-        where: { profileId, audioUrl: null, coverUrl: null, createdAt: { lt: new Date(Date.now() - ORPHAN_TRACK_MS) } },
-      });
-      if ((await tx.track.count({ where: { profileId } })) >= MAX_TRACKS) return null;
-      return tx.track.create({
-        data: { profileId, orderIndex: await nextOrderIndex(tx.track, profileId) },
-        select: { id: true },
-      });
-    });
-    if (!track) return { ok: false, error: `Limite de ${MAX_TRACKS} músicas atingido.` };
-    return { ok: true, data: { id: track.id, title: "", artist: "", audioUrl: null, coverUrl: null } };
-  });
-}
-
-export async function updateTrack(id: unknown, input: unknown): Promise<ActionResult> {
-  return run(async () => {
-    const profileId = await authorizedProfileId();
-    const parsedId = idSchema.safeParse(id);
-    const parsed = trackUpdateSchema.safeParse(input);
-    if (!parsedId.success) return { ok: false, error: "Música inválida." };
-    if (!parsed.success) {
-      return { ok: false, error: "Verifique os campos da música.", fieldErrors: fieldErrorsOf(parsed.error) };
-    }
-
-    const { count } = await prisma.track.updateMany({ where: { id: parsedId.data, profileId }, data: parsed.data });
-    if (count === 0) return { ok: false, error: "Música não encontrada." };
-
-    await revalidateAll();
-    return { ok: true, message: "Música salva." };
-  });
-}
+const SOCIAL_LINK_SELECT = { id: true, platform: true, label: true, url: true, iconName: true, isActive: true } as const;
 
 /**
- * Remove a capa de uma faixa. (O arquivo de áudio não é removível sozinho: uma faixa sem arquivo some
- * da bio e fica "pendente" no painel — para isso existe trocar o arquivo ou excluir a faixa.)
+ * Substitui as redes do perfil pela lista enviada (na ordem do card): atualiza as que já existiam, cria
+ * as novas e apaga as que saíram. Tudo numa transação, sob o lock do perfil.
  */
-export async function removeTrackCover(id: unknown): Promise<ActionResult> {
+export async function saveSocialLinks(input: unknown): Promise<ActionResult<AdminSocialLink[]>> {
   return run(async () => {
     const profileId = await authorizedProfileId();
-    const parsedId = idSchema.safeParse(id);
-    if (!parsedId.success) return { ok: false, error: "Dados inválidos." };
+    const parsed = socialLinksSaveSchema.safeParse(input);
+    if (!parsed.success) {
+      return { ok: false, error: "Verifique os links destacados.", fieldErrors: fieldErrorsOf(parsed.error) };
+    }
+    const links = parsed.data;
 
-    const track = await prisma.track.findFirst({
-      where: { id: parsedId.data, profileId },
-      select: { coverUrl: true },
-    });
-    if (!track) return { ok: false, error: "Música não encontrada." };
+    const saved = await withProfileLock(profileId, async (tx) => {
+      const current = await tx.socialLink.findMany({ where: { profileId }, select: { id: true } });
+      const owned = new Set(current.map((l) => l.id));
+      if (links.some((l) => l.id && !owned.has(l.id))) return null;
+      const kept = new Set(links.flatMap((l) => (l.id ? [l.id] : [])));
+      await tx.socialLink.deleteMany({ where: { profileId, id: { notIn: [...kept] } } });
 
-    // profileId também na escrita: a posse é verificada de forma atômica, não só na leitura anterior.
-    const { count } = await prisma.track.updateMany({
-      where: { id: parsedId.data, profileId },
-      data: { coverUrl: null },
+      const out: AdminSocialLink[] = [];
+      for (const [orderIndex, link] of links.entries()) {
+        const data = { label: link.label, url: link.url, isActive: link.isActive, orderIndex };
+        out.push(
+          link.id
+            ? await tx.socialLink.update({ where: { id: link.id, profileId }, data, select: SOCIAL_LINK_SELECT })
+            : await tx.socialLink.create({
+                data: { ...data, profileId, platform: link.platform, iconName: link.platform },
+                select: SOCIAL_LINK_SELECT,
+              }),
+        );
+      }
+      return out;
     });
-    if (count === 0) return { ok: false, error: "Música não encontrada." };
-    await deleteByPublicUrl(track.coverUrl);
+    if (!saved) return { ok: false, error: "Um dos links não existe mais. Recarregue a página." };
 
     await revalidateAll();
-    return { ok: true, message: "Capa removida." };
+    return { ok: true, data: saved, message: "Redes salvas." };
   });
 }
 
-export async function deleteTrack(id: unknown): Promise<ActionResult> {
+// ---------------------------------------------------------------------------
+// Gerenciador de áudio: playlist e "embaralhar" salvos junto com a aba Mídia
+// ---------------------------------------------------------------------------
+
+/**
+ * Substitui a playlist pela lista enviada (na ordem). Arquivos novos chegam preparados (stage) e são
+ * conferidos aqui; os arquivos de faixas removidas ou trocadas saem do armazenamento depois de gravar.
+ */
+export async function saveTracks(input: unknown): Promise<ActionResult<AdminTrack[]>> {
   return run(async () => {
     const profileId = await authorizedProfileId();
-    const parsed = idSchema.safeParse(id);
-    if (!parsed.success) return { ok: false, error: "Música inválida." };
+    const parsed = tracksSaveSchema.safeParse(input);
+    if (!parsed.success) {
+      const first = parsed.error.issues[0]?.message;
+      return { ok: false, error: first ? `Áudios: ${first}` : "Áudios inválidos." };
+    }
+    const { tracks, shuffleTracks } = parsed.data;
 
-    const track = await prisma.track.findFirst({
-      where: { id: parsed.data, profileId },
-      select: { audioUrl: true, coverUrl: true },
+    // Arquivos preparados: conferidos antes da transação (leitura do armazenamento).
+    const files: { audioUrl?: string; coverUrl?: string | null }[] = [];
+    for (const t of tracks) {
+      const f: { audioUrl?: string; coverUrl?: string | null } = {};
+      if (t.audio) {
+        const url = await checkStagedUpload(profileId, "audio", t.audio);
+        if (!url) return { ok: false, error: "O envio de um áudio expirou. Envie o arquivo de novo." };
+        f.audioUrl = url;
+      }
+      if (t.cover === null) f.coverUrl = null;
+      else if (t.cover) {
+        const url = await checkStagedUpload(profileId, "audioCover", t.cover);
+        if (!url) return { ok: false, error: "O envio de uma capa expirou. Envie a imagem de novo." };
+        f.coverUrl = url;
+      }
+      files.push(f);
+    }
+
+    const result = await withProfileLock(profileId, async (tx) => {
+      const current = await tx.track.findMany({
+        where: { profileId },
+        select: { id: true, audioUrl: true, coverUrl: true },
+      });
+      const byId = new Map(current.map((t) => [t.id, t]));
+      if (tracks.some((t) => t.id && !byId.has(t.id))) return null;
+
+      const kept = new Set(tracks.flatMap((t) => (t.id ? [t.id] : [])));
+      const replaced: (string | null)[] = [];
+      const gone = current.filter((t) => !kept.has(t.id));
+      if (gone.length > 0) {
+        await tx.track.deleteMany({ where: { profileId, id: { in: gone.map((t) => t.id) } } });
+        for (const t of gone) replaced.push(t.audioUrl, t.coverUrl);
+      }
+
+      const saved: AdminTrack[] = [];
+      for (const [orderIndex, t] of tracks.entries()) {
+        const f = files[orderIndex];
+        const data = {
+          title: t.title,
+          artist: t.artist,
+          orderIndex,
+          ...(f.audioUrl !== undefined && { audioUrl: f.audioUrl }),
+          ...(f.coverUrl !== undefined && { coverUrl: f.coverUrl }),
+        };
+        const select = { id: true, title: true, artist: true, audioUrl: true, coverUrl: true } as const;
+        let row;
+        if (t.id) {
+          const prev = byId.get(t.id)!;
+          if (f.audioUrl !== undefined && prev.audioUrl !== f.audioUrl) replaced.push(prev.audioUrl);
+          if (f.coverUrl !== undefined && prev.coverUrl !== f.coverUrl) replaced.push(prev.coverUrl);
+          row = await tx.track.update({ where: { id: t.id, profileId }, data, select });
+        } else {
+          row = await tx.track.create({ data: { ...data, profileId }, select });
+        }
+        saved.push({ ...row, title: row.title ?? "", artist: row.artist ?? "" });
+      }
+      await tx.profile.update({ where: { id: profileId }, data: { shuffleTracks } });
+      return { saved, replaced };
     });
-    if (!track) return { ok: false, error: "Música não encontrada." };
+    if (!result) return { ok: false, error: "Uma das músicas não existe mais. Recarregue a página." };
 
-    const { count } = await prisma.track.deleteMany({ where: { id: parsed.data, profileId } });
-    if (count === 0) return { ok: false, error: "Música não encontrada." };
-    await Promise.all([deleteByPublicUrl(track.audioUrl), deleteByPublicUrl(track.coverUrl)]);
+    // Depois de gravar: uma falha no armazenamento nunca deixa uma faixa apontando para arquivo apagado.
+    for (const url of result.replaced) await deleteByPublicUrl(url);
 
     await revalidateAll();
-    return { ok: true, message: "Música removida." };
+    return { ok: true, data: result.saved, message: "Áudios salvos." };
   });
 }
