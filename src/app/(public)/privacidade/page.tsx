@@ -15,7 +15,7 @@ const mail = (
 
 export default function PrivacyPage() {
   return (
-    <LegalPage eyebrow="Legal" title="Política de Privacidade" updated="2 de dezembro de 2026">
+    <LegalPage eyebrow="Legal" title="Política de Privacidade" updated="7 de dezembro de 2026">
       <p>
         O {BRAND_NAME} é um projeto pessoal para criar uma página de perfil personalizada. Esta política explica, em linguagem
         simples, quais dados guardamos, por que guardamos e o que você pode fazer com eles, de acordo com a Lei Geral de Proteção
@@ -42,6 +42,10 @@ export default function PrivacyPage() {
             endereço IP para limitar tentativas de login e evitar abusos.
           </li>
           <li>
+            <B>Pagamentos (Premium):</B> o plano, as datas de início e fim e os identificadores da compra na Stripe. Os dados do
+            cartão e do Pix ficam só com a Stripe: nunca passam pelo nosso servidor.
+          </li>
+          <li>
             <B>Visualizações:</B> contamos quantas vezes cada perfil foi visto. Para não contar a mesma pessoa várias vezes,
             usamos um cookie e um hash do IP, que não identificam quem visitou.
           </li>
@@ -55,6 +59,7 @@ export default function PrivacyPage() {
             Enviar códigos de verificação (cadastro, login, troca de senha e de e-mail, recuperação de senha) e avisos de segurança.
           </li>
           <li>Proteger as contas contra acessos indevidos, spam e abusos.</li>
+          <li>Processar os pagamentos do Premium e liberar os recursos pagos.</li>
         </List>
         <p>Não vendemos, alugamos nem compartilhamos seus dados para publicidade. Não enviamos e-mails de marketing.</p>
       </Section>
@@ -73,6 +78,9 @@ export default function PrivacyPage() {
           </li>
           <li>
             <B>Resend</B>: envio dos e-mails com os códigos de verificação.
+          </li>
+          <li>
+            <B>Stripe</B>: processamento dos pagamentos do Premium (cartão e Pix), apenas para quem compra.
           </li>
           <li>
             <B>Google</B>: apenas quando você escolhe “Continuar com Google”.
