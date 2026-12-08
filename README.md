@@ -83,6 +83,20 @@ npx prisma db push    # deve responder "already in sync"
 
 O SQL roda numa transação: se falhar, nada muda.
 
+## Pagamentos (Stripe)
+
+Dois planos: **Mensal** (assinatura, só cartão) e **Vitalício** (pagamento único, cartão ou Pix). O botão da aba Premium abre o checkout do Stripe; o Premium só é liberado pelo webhook (`/api/stripe/webhook`), depois que o Stripe confirma o pagamento. Cada pagamento vira uma linha em `PremiumGrant` (`STRIPE_MONTHLY` com prazo = fim do período pago, `STRIPE_LIFETIME` sem prazo). Cancelar, não pagar a renovação, reembolsar ou contestar encerra só aquela linha. Quem compra o vitalício tem a mensalidade marcada para não renovar.
+
+**Testar localmente (modo de teste):**
+
+1. Painel do Stripe em modo de teste: *Developers > API keys*, copie a chave secreta `sk_test_...` para `STRIPE_SECRET_KEY` no `.env`.
+2. `npm run stripe:setup` cria os dois planos no Stripe (pode rodar de novo quando mudar um preço em `src/lib/billing.ts`).
+3. *Settings > Payments > Payment methods*: ative o **Pix**. *Settings > Billing > Customer portal*: salve a configuração (permita cancelar e trocar o cartão).
+4. Instale a [Stripe CLI](https://docs.stripe.com/stripe-cli), rode `stripe login` e depois `stripe listen --forward-to localhost:3000/api/stripe/webhook`. Copie o `whsec_...` que ela mostra para `STRIPE_WEBHOOK_SECRET` e reinicie o `npm run dev`.
+5. Pague com o cartão `4242 4242 4242 4242` (qualquer data futura e CVC).
+
+**Produção:** na Vercel, defina `STRIPE_SECRET_KEY` com a chave `sk_live_...`, rode `npm run stripe:setup` uma vez com ela e cadastre o endpoint `https://SEU-SITE/api/stripe/webhook` em *Developers > Webhooks* com os eventos `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.paused`, `customer.subscription.resumed`, `charge.refunded` e `charge.dispute.created`. O segredo desse endpoint vai em `STRIPE_WEBHOOK_SECRET`. O banco não precisa de migração (as tabelas já existem).
+
 ## Produção
 
 - **Rate limit compartilhado:** em hospedagem serverless (Vercel) cada instância tem a própria memória. Defina `UPSTASH_REDIS_REST_URL` e `UPSTASH_REDIS_REST_TOKEN` (Upstash Redis / Vercel KV) para o limite de tentativas de login, de uploads e de visualizações valer entre todas as instâncias.

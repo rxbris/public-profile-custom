@@ -1,14 +1,18 @@
 "use client";
 
-import { Check, Crown, Gem, Infinity as InfinityIcon, Sparkles } from "lucide-react";
+import { useEffect, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { Check, CircleCheck, Crown, Gem, Infinity as InfinityIcon, Loader2, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { PLANS as BILLING_PLANS, formatBRL, type BillingState, type PlanId } from "@/lib/billing";
+import { openBillingPortal, startCheckout } from "@/actions/billing";
 import { SectionHeading } from "./SectionHeading";
 import { panelClass } from "./ui";
 
 /**
- * Aba Premium: os dois planos lado a lado. Por enquanto é só a vitrine (preços e benefícios de
- * exemplo, para ver o rumo): o botão ainda não leva a pagamento nenhum. Quando o checkout do Stripe
- * existir, o botão chama a ação de checkout com o plano escolhido (o preço é decidido no servidor).
+ * Aba Premium: os dois planos lado a lado. O botão abre o checkout do Stripe (o preço é decidido no
+ * servidor) e o Premium só é liberado pelo webhook, depois que o Stripe confirma o pagamento. Na
+ * volta do checkout a página se atualiza sozinha por alguns segundos até a confirmação chegar.
  */
 
 /** Benefícios dos dois planos. Rascunho para aprovar: só "nome sem espera" já existe de verdade. */
@@ -31,7 +35,7 @@ const LIFETIME_EXTRAS = [
 ] as const;
 
 type Plan = {
-  id: "mensal" | "vitalicio";
+  id: PlanId;
   name: string;
   price: string;
   period: string;
@@ -44,7 +48,7 @@ const PLANS: Plan[] = [
   {
     id: "mensal",
     name: "Premium Mensal",
-    price: "7,90",
+    price: formatBRL(BILLING_PLANS.mensal.amountCents),
     period: "/mês",
     note: "Cancele quando quiser.",
     highlight: false,
@@ -53,7 +57,7 @@ const PLANS: Plan[] = [
   {
     id: "vitalicio",
     name: "Premium Vitalício",
-    price: "29,90",
+    price: formatBRL(BILLING_PLANS.vitalicio.amountCents),
     period: "pagamento único",
     note: "Menos de 4 meses do plano mensal.",
     highlight: true,
@@ -61,7 +65,68 @@ const PLANS: Plan[] = [
   },
 ];
 
-export default function PremiumPlans({ premium }: { premium: boolean }) {
+/** Volta do checkout: ?checkout=sucesso na URL. Lido uma vez e retirado da barra de endereço. */
+function useCheckoutReturn(): boolean {
+  const [returned, setReturned] = useState(false);
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("checkout") !== "sucesso") return;
+    url.searchParams.delete("checkout");
+    window.history.replaceState(null, "", url);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- lido da URL só depois de montar
+    setReturned(true);
+  }, []);
+  return returned;
+}
+
+export default function PremiumPlans({ premium, billing }: { premium: boolean; billing: BillingState }) {
+  const router = useRouter();
+  const returned = useCheckoutReturn();
+  const paid = billing.sources.some((s) => s !== "MANUAL");
+  const [pending, startTransition] = useTransition();
+  const [busy, setBusy] = useState<PlanId | "portal" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  // A confirmação chega pelo webhook alguns segundos depois: recarrega os dados até aparecer.
+  useEffect(() => {
+    if (!returned || paid) return;
+    let tries = 0;
+    const timer = window.setInterval(() => {
+      tries += 1;
+      router.refresh();
+      if (tries >= 20) window.clearInterval(timer);
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [returned, paid, router]);
+
+  function go(target: PlanId | "portal") {
+    setError(null);
+    setBusy(target);
+    startTransition(async () => {
+      const result = target === "portal" ? await openBillingPortal() : await startCheckout(target);
+      if (result.ok && result.data) {
+        window.location.assign(result.data.url);
+        return;
+      }
+      setBusy(null);
+      setError(result.ok ? "Não foi possível abrir o pagamento." : result.error);
+    });
+  }
+
+  const actionFor = (plan: Plan): PlanAction => {
+    if (!billing.enabled) return { label: "Em breve", disabled: true };
+    if (billing.sources.includes("STRIPE_LIFETIME")) {
+      return { label: plan.id === "vitalicio" ? "Seu plano atual" : "Incluído no vitalício", disabled: true };
+    }
+    if (plan.id === "mensal" && billing.sources.includes("STRIPE_MONTHLY")) {
+      return { label: "Gerenciar assinatura", onClick: () => go("portal") };
+    }
+    return {
+      label: plan.id === "mensal" ? "Assinar agora" : "Comprar vitalício",
+      onClick: () => go(plan.id),
+    };
+  };
+
   return (
     <section aria-labelledby="premium-titulo" className={`${panelClass} p-5 sm:p-10`}>
       <SectionHeading
@@ -79,20 +144,54 @@ export default function PremiumPlans({ premium }: { premium: boolean }) {
         }
       />
 
+      {returned && (
+        <p
+          role="status"
+          className="mb-5 flex items-center gap-2 rounded-2xl border border-emerald-400/30 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-200"
+        >
+          {paid ? <CircleCheck className="size-4 shrink-0" aria-hidden /> : <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden />}
+          {paid
+            ? "Pagamento confirmado. Seu Premium já está ativo, obrigado pelo apoio!"
+            : "Recebemos seu pedido. O Premium é liberado assim que o pagamento for confirmado (no Pix, quando ele cair)."}
+        </p>
+      )}
+
+      {error && (
+        <p role="alert" className="mb-5 rounded-2xl border border-red-400/30 bg-red-400/10 px-4 py-3 text-sm text-red-200">
+          {error}
+        </p>
+      )}
+
       <div className="grid gap-5 pt-3 md:grid-cols-2">
         {PLANS.map((plan) => (
-          <PlanCard key={plan.id} plan={plan} />
+          <PlanCard key={plan.id} plan={plan} action={actionFor(plan)} loading={pending && busy !== null && (busy === plan.id || (busy === "portal" && plan.id === "mensal"))} locked={pending} />
         ))}
       </div>
 
       <p className="mt-6 text-center text-xs text-neutral-500">
-        Pagamento seguro pelo Stripe. Os planos ainda não estão à venda: em breve.
+        {billing.enabled
+          ? "Pagamento seguro pelo Stripe. Cartão nos dois planos; Pix também no vitalício."
+          : "Pagamento seguro pelo Stripe. Os planos ainda não estão à venda: em breve."}
       </p>
+      {billing.enabled && billing.hasCustomer && (
+        <p className="mt-2 text-center text-xs">
+          <button
+            type="button"
+            onClick={() => go("portal")}
+            disabled={pending}
+            className="text-neutral-400 underline underline-offset-4 transition hover:text-white disabled:opacity-60"
+          >
+            Ver faturas e pagamentos
+          </button>
+        </p>
+      )}
     </section>
   );
 }
 
-function PlanCard({ plan }: { plan: Plan }) {
+type PlanAction = { label: string; disabled?: boolean; onClick?: () => void };
+
+function PlanCard({ plan, action, loading, locked }: { plan: Plan; action: PlanAction; loading: boolean; locked: boolean }) {
   const Icon = plan.highlight ? Crown : Sparkles;
   return (
     <article
@@ -134,8 +233,9 @@ function PlanCard({ plan }: { plan: Plan }) {
 
       <button
         type="button"
-        disabled
-        title="Em breve"
+        disabled={action.disabled || locked}
+        onClick={action.onClick}
+        aria-busy={loading}
         className={cn(
           "mt-6 inline-flex w-full items-center justify-center gap-2 rounded-full px-5 py-3 text-sm font-semibold transition disabled:cursor-not-allowed",
           plan.highlight
@@ -143,7 +243,8 @@ function PlanCard({ plan }: { plan: Plan }) {
             : "border border-white/15 bg-white/[0.06] text-white disabled:opacity-60",
         )}
       >
-        Em breve
+        {loading && <Loader2 className="size-4 animate-spin" aria-hidden />}
+        {action.label}
       </button>
 
       <ul className="mt-7 space-y-3.5 border-t border-white/10 pt-6">

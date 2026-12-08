@@ -1,5 +1,6 @@
 "use client";
 
+import type { BillingState } from "@/lib/billing";
 import dynamic from "next/dynamic";
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
@@ -33,6 +34,8 @@ type Props = {
   role: Role;
   /** Premium (ou Ultra) da própria conta. */
   premium: boolean;
+  /** Pagamentos da própria conta (aba Premium). */
+  billing: BillingState;
   /** Lista de contas: vazia para quem não é da equipe. */
   users: AdminUserRow[];
   /** Primeira página do log de auditoria: null para quem não pode ver. */
@@ -90,6 +93,7 @@ export function AdminWorkspace({
   username,
   role,
   premium,
+  billing,
   users,
   audit,
   storageEnabled,
@@ -187,7 +191,7 @@ export function AdminWorkspace({
 
       {mounted("premium") && (
         <AdminTabPanel id="premium">
-          <PremiumPlans premium={premium} />
+          <PremiumPlans premium={premium} billing={billing} />
         </AdminTabPanel>
       )}
     </main>

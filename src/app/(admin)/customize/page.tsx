@@ -7,6 +7,8 @@ import { AdminWorkspace } from "@/components/admin/AdminWorkspace";
 import { AddEmailGate } from "@/components/admin/AccountEmail";
 import { can, isBanActive } from "@/lib/roles";
 import { activeGrantWhere, isPremium } from "@/lib/premium";
+import { stripeConfigured } from "@/lib/stripe";
+import type { BillingState } from "@/lib/billing";
 import { queryAuditLog } from "@/lib/audit";
 import { BACKGROUND_EFFECT_DEFAULT, isBackgroundEffect } from "@/lib/background-effects";
 import { sanitizeBadges } from "@/lib/badges";
@@ -31,9 +33,10 @@ export default async function AdminPage() {
 
   // Lista de contas e log de auditoria: só são consultados (e só chegam ao navegador) para a equipe.
   const staff = can(session.role, "users.view");
-  const [users, audit] = await Promise.all([
+  const [users, audit, billing] = await Promise.all([
     staff ? listUsersForAdmin() : [],
     can(session.role, "audit.view") ? queryAuditLog({}) : null,
+    billingStateFor(session.userId),
   ]);
 
   return (
@@ -52,6 +55,7 @@ export default async function AdminPage() {
         username={session.username}
         role={session.role}
         premium={session.premium}
+        billing={billing}
         users={users}
         audit={audit}
         storageEnabled={storageMode() !== "disabled"}
@@ -143,4 +147,20 @@ async function listUsersForAdmin(): Promise<AdminUserRow[]> {
       badges: sanitizeBadges(u.profile?.badges ?? []),
     };
   });
+}
+
+/** Situação dos pagamentos da própria conta, para a aba Premium. */
+async function billingStateFor(userId: string): Promise<BillingState> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      stripeCustomerId: true,
+      premiumGrants: { where: activeGrantWhere(), select: { source: true } },
+    },
+  });
+  return {
+    enabled: stripeConfigured(),
+    sources: [...new Set(user?.premiumGrants.map((g) => g.source) ?? [])],
+    hasCustomer: Boolean(user?.stripeCustomerId),
+  };
 }
