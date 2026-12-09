@@ -337,6 +337,25 @@ function useNow(active: boolean, intervalMs: number): number {
   return now;
 }
 
+type Progress = { key: string; elapsed: number; total: number };
+
+function ProgressBar({ progress, className }: { progress: Progress; className: string }) {
+  return (
+    <div className={`flex items-center gap-[clamp(8px,1.7cqi,10.5px)] tabular-nums text-(--presence-text-3) ${className}`}>
+      <span>{formatTime(progress.elapsed)}</span>
+      <div className="h-[6px] flex-1 overflow-hidden rounded-full bg-white/10">
+        {/* `key` por faixa + scaleX na GPU (evita recálculo de layout ao atualizar width todo segundo). */}
+        <div
+          key={progress.key}
+          className="h-full w-full origin-left rounded-full bg-emerald-400 transition-transform duration-300 ease-linear"
+          style={{ transform: `scaleX(${clamp(progress.elapsed / progress.total, 0, 1)})` }}
+        />
+      </div>
+      <span>{formatTime(progress.total)}</span>
+    </div>
+  );
+}
+
 type Line = {
   verb: string;
   title: string;
@@ -404,7 +423,10 @@ export default function ActivityWidget({
   }
 
   let line: Line | null = null;
-  let progress: { key: string; elapsed: number; total: number } | null = null;
+  let progress: Progress | null = null;
+  // Música ao mesmo tempo que um jogo: o jogo fica em destaque (como no Discord) e a música vai numa
+  // linha menor embaixo, com a própria barra de tempo.
+  let music: { line: Line; progress: Progress | null } | null = null;
 
   if (spotify) {
     line = {
@@ -424,7 +446,10 @@ export default function ActivityWidget({
         total,
       };
     }
-  } else if (activity) {
+  }
+  if (activity) {
+    if (line) music = { line, progress };
+    progress = null;
     const details = [activity.details, activity.state].filter(Boolean).join(" — ");
     const { start, end } = activity.timestamps ?? {};
     let since = "";
@@ -442,7 +467,7 @@ export default function ActivityWidget({
       artAlt: activity.assets?.large_text,
       icon: ICON_BY_TYPE[activity.type] ?? "game",
     };
-  } else if (manualText) {
+  } else if (!line && manualText) {
     const playing = manualActivityType === "PLAYING";
     line = { verb: playing ? "Jogando" : "Ouvindo", title: manualText, art: null, icon: playing ? "game" : "music" };
   }
@@ -581,17 +606,42 @@ export default function ActivityWidget({
       </div>
 
       {progress && (
-        <div className="mt-[clamp(12px,2.7cqi,16.5px)] flex items-center gap-[clamp(8px,1.7cqi,10.5px)] text-[clamp(12px,2.27cqi,13.9px)] tabular-nums text-(--presence-text-3)">
-          <span>{formatTime(progress.elapsed)}</span>
-          <div className="h-[6px] flex-1 overflow-hidden rounded-full bg-white/10">
-            {/* `key` por faixa + scaleX na GPU (evita recálculo de layout ao atualizar width todo segundo). */}
+        <ProgressBar progress={progress} className="mt-[clamp(12px,2.7cqi,16.5px)] text-[clamp(12px,2.27cqi,13.9px)]" />
+      )}
+
+      {music && (
+        <div className="mt-[clamp(10px,2.4cqi,14px)] border-t border-white/10 pt-[clamp(10px,2.4cqi,14px)]">
+          <div className="flex items-center gap-[clamp(8px,2cqi,12px)]">
             <div
-              key={progress.key}
-              className="h-full w-full origin-left rounded-full bg-emerald-400 transition-transform duration-300 ease-linear"
-              style={{ transform: `scaleX(${clamp(progress.elapsed / progress.total, 0, 1)})` }}
-            />
+              className="flex size-[clamp(34px,8cqi,46px)] shrink-0 items-center justify-center overflow-hidden rounded-[clamp(7px,1.6cqi,9px)] bg-white/5"
+              title={music.line.artAlt}
+            >
+              {music.line.art && music.line.art !== brokenArt ? (
+                // eslint-disable-next-line @next/next/no-img-element -- capa externa (Spotify CDN)
+                <img
+                  src={music.line.art}
+                  alt={music.line.artAlt ?? ""}
+                  loading="lazy"
+                  decoding="async"
+                  onError={() => setBrokenArt(music?.line.art ?? null)}
+                  className="size-full object-cover"
+                />
+              ) : (
+                <Music2 className="size-[clamp(16px,3.4cqi,20px)] text-neutral-300" aria-hidden />
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[clamp(12.5px,2.48cqi,15.2px)] @max-[300px]:text-[11.5px] text-(--presence-text-3)">
+                {music.line.verb} <span className="font-medium text-(--presence-text-2)">{music.line.title}</span>
+              </p>
+              {music.line.subtitle && (
+                <p className="truncate text-[clamp(12px,2.27cqi,13.9px)] @max-[300px]:text-[11px] text-(--presence-text-4)">{music.line.subtitle}</p>
+              )}
+            </div>
           </div>
-          <span>{formatTime(progress.total)}</span>
+          {music.progress && (
+            <ProgressBar progress={music.progress} className="mt-[clamp(8px,1.8cqi,10px)] text-[clamp(11.5px,2.1cqi,13px)]" />
+          )}
         </div>
       )}
     </div>
