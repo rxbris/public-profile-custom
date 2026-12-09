@@ -2,21 +2,36 @@ import type { NextConfig } from "next";
 
 const r2Domain = process.env.R2_PUBLIC_DOMAIN?.replace(/^https?:\/\//, "").replace(/\/$/, "");
 const isDev = process.env.NODE_ENV !== "production";
+// Endpoint do PUT direto no R2 (URL pré-assinada). Só a conta do site quando o ID existe no build.
+const r2UploadOrigin = process.env.R2_ACCOUNT_ID
+  ? `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`
+  : "https://*.r2.cloudflarestorage.com";
 
 /** O que cada área do site precisa de terceiros. Nada além do necessário em cada rota. */
 type CspScope = {
   /** Lanyard (status do Discord no widget de atividade do perfil público). */
   lanyard: boolean;
-  /** PUT direto no bucket R2 pela URL pré-assinada (painel). */
-  r2Upload: boolean;
 };
 
 /**
  * Content-Security-Policy. Mídias só do próprio site e do bucket R2; imagens externas apenas dos CDNs
  * usados pelo widget de atividade (Discord/Spotify). Scripts inline são necessários para o payload do
  * App Router (sem nonce, a página seria 100% dinâmica); em desenvolvimento o HMR precisa de eval e WebSocket.
- * Nenhum script ou frame de terceiros; conexões com a Lanyard/R2 só entram nas rotas que as usam.
+ * Nenhum script ou frame de terceiros; a Lanyard só entra nas rotas que a usam.
+ * O upload para o R2 fica liberado em todas as páginas: a CSP vale para o documento carregado primeiro,
+ * e quem chega ao painel por navegação do cliente (depois do login, pelo menu) continua com a CSP da
+ * página de origem. Restringir o R2 ao /customize fazia o envio falhar até a pessoa recarregar.
  */
+// Capas dos jogos favoritos (mesmos hosts de STEAM_IMAGE_HOSTS e SGDB_IMAGE_HOST em src/lib/games.ts).
+const GAME_IMAGES = [
+  "https://cdn2.steamgriddb.com",
+  "https://shared.akamai.steamstatic.com",
+  "https://shared.cloudflare.steamstatic.com",
+  "https://shared.fastly.steamstatic.com",
+  "https://cdn.akamai.steamstatic.com",
+  "https://cdn.cloudflare.steamstatic.com",
+];
+
 function contentSecurityPolicy(scope: CspScope): string {
   const r2 = r2Domain ? `https://${r2Domain}` : "";
   const directives: Record<string, string[]> = {
@@ -24,13 +39,13 @@ function contentSecurityPolicy(scope: CspScope): string {
     "script-src": ["'self'", "'unsafe-inline'", ...(isDev ? ["'unsafe-eval'"] : [])],
     "frame-src": ["'none'"],
     "style-src": ["'self'", "'unsafe-inline'"],
-    "img-src": ["'self'", "data:", "blob:", r2, "https://cdn.discordapp.com", "https://media.discordapp.net", "https://i.scdn.co", "https://avatars.githubusercontent.com"],
+    "img-src": ["'self'", "data:", "blob:", r2, "https://cdn.discordapp.com", "https://media.discordapp.net", "https://i.scdn.co", "https://avatars.githubusercontent.com", ...GAME_IMAGES],
     "media-src": ["'self'", "blob:", r2],
     "font-src": ["'self'", "data:"],
     "connect-src": [
       "'self'",
       ...(scope.lanyard ? ["https://api.lanyard.rest", "wss://api.lanyard.rest"] : []),
-      ...(scope.r2Upload ? ["https://*.r2.cloudflarestorage.com"] : []),
+      r2UploadOrigin,
       r2,
       ...(isDev ? ["ws:", "wss:"] : []),
     ],
@@ -80,15 +95,15 @@ const nextConfig: NextConfig = {
           { key: "X-Frame-Options", value: "DENY" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
-          ...csp({ lanyard: true, r2Upload: false }),
+          ...csp({ lanyard: true }),
           // HSTS só em produção (HTTPS); em desenvolvimento quebraria o acesso via http://.
           ...(isDev ? [] : [{ key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" }]),
         ],
       },
-      { source: "/customize", headers: csp({ lanyard: false, r2Upload: true }) },
-      { source: "/customize/:path*", headers: csp({ lanyard: false, r2Upload: true }) },
-      { source: "/login", headers: csp({ lanyard: false, r2Upload: false }) },
-      { source: "/login/:path*", headers: csp({ lanyard: false, r2Upload: false }) },
+      { source: "/customize", headers: csp({ lanyard: false }) },
+      { source: "/customize/:path*", headers: csp({ lanyard: false }) },
+      { source: "/login", headers: csp({ lanyard: false }) },
+      { source: "/login/:path*", headers: csp({ lanyard: false }) },
     ];
   },
 };

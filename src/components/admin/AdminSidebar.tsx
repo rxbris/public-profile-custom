@@ -16,13 +16,15 @@ import {
   Menu,
   Music2,
   X,
+  Gem,
 } from "lucide-react";
 import { PLATFORM_LABELS, SocialIcon } from "@/components/icons/SocialIcons";
-import { ADMIN_SECTIONS, canSeeSection, useAdminTab, type SectionId } from "./AdminTabs";
+import { ADMIN_SECTIONS, canSeeSection, sectionFlags, useAdminTab, type SectionId } from "./AdminTabs";
 import type { Role } from "@/lib/roles";
 import { ChangePasswordButton, ChangePasswordDialog } from "./ChangePasswordButton";
 import { ChangeEmailButton, ChangeEmailDialog } from "./AccountEmail";
 import { TrustedDevicesButton } from "./TrustedDevicesButton";
+import { ChangeUsernameButton, ChangeUsernameDialog } from "./ChangeUsername";
 import { cn, formatNumber } from "@/lib/utils";
 
 type SidebarLink = { id: string; platform: string; label: string | null; iconName: string; isActive: boolean };
@@ -37,6 +39,12 @@ type Props = {
   tracks: SidebarTrack[];
   /** Segurança da conta: e-mail atual e se a conta já tem senha (criada pelo Google pode não ter). */
   account: { email: string | null; hasPassword: boolean };
+  /** Premium da própria conta: sem ele, as abas Premium mostram um cadeado. */
+  premium: boolean;
+  /** Comentários esperando aprovação no próprio mural (número na aba Comentários). */
+  pendingComments: number;
+  /** ISO de quando a próxima troca do nome de usuário fica liberada; null = pode trocar agora. */
+  nextUsernameChangeAt: string | null;
 };
 
 /** Troca de aba depois que o menu mobile fecha. */
@@ -56,6 +64,7 @@ export function AdminSidebar(props: Props) {
   const [mobileMounted, setMobileMounted] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [emailOpen, setEmailOpen] = useState(false);
+  const [usernameOpen, setUsernameOpen] = useState(false);
   const mobileRef = useRef<HTMLDivElement>(null);
 
   const closeMobile = () => setMobileOpen(false);
@@ -134,6 +143,7 @@ export function AdminSidebar(props: Props) {
                 <SidebarBody {...props} active={active} onNavigate={(id) => selectAfterClose(() => selectTab(id), closeMobile)} />
               </div>
               <div className="border-t border-white/10 px-2 py-2">
+                <ChangeUsernameButton onClick={() => selectAfterClose(() => setUsernameOpen(true), closeMobile)} />
                 <ChangeEmailButton onClick={() => selectAfterClose(() => setEmailOpen(true), closeMobile)} />
                 <ChangePasswordButton
                   hasPassword={props.account.hasPassword}
@@ -162,6 +172,7 @@ export function AdminSidebar(props: Props) {
             <SidebarBody {...props} active={active} onNavigate={selectTab} />
           </div>
           <div className="border-t border-white/10 px-3 py-2">
+            <ChangeUsernameButton onClick={() => setUsernameOpen(true)} />
             <ChangeEmailButton onClick={() => setEmailOpen(true)} />
             <ChangePasswordButton hasPassword={props.account.hasPassword} onClick={() => setPasswordOpen(true)} />
             <TrustedDevicesButton />
@@ -172,6 +183,9 @@ export function AdminSidebar(props: Props) {
 
       {/* Fora do menu mobile: ele fica inert quando fechado e levaria o diálogo junto */}
       <ChangePasswordDialog open={passwordOpen} onClose={() => setPasswordOpen(false)} hasPassword={props.account.hasPassword} />
+      <ChangeUsernameDialog open={usernameOpen} onClose={() => setUsernameOpen(false)} username={props.username}
+        nextChangeAt={props.nextUsernameChangeAt}
+      />
       <ChangeEmailDialog
         open={emailOpen}
         onClose={() => setEmailOpen(false)}
@@ -188,6 +202,8 @@ function SidebarBody({
   role,
   links,
   tracks,
+  premium,
+  pendingComments,
   active,
   onNavigate,
 }: Props & { active: SectionId; onNavigate: (id: SectionId) => void }) {
@@ -196,7 +212,10 @@ function SidebarBody({
   const [tracksOpen, setTracksOpen] = useState(true);
   const visibleLinks = links.filter((l) => l.isActive).length;
   const playable = tracks.filter((t) => t.audioUrl).length;
-  const counts: Partial<Record<SectionId, number>> = { redes: links.length };
+  const counts: Partial<Record<SectionId, number>> = {
+    redes: links.length,
+    ...(pendingComments > 0 ? { comentarios: pendingComments } : {}),
+  };
 
   const copyLink = () => copy(`${window.location.origin}/${username}`);
 
@@ -223,6 +242,14 @@ function SidebarBody({
               />
               <span className="flex-1 text-left">{label}</span>
               {counts[id] !== undefined && <CountBadge>{counts[id]}</CountBadge>}
+              {sectionFlags(id).beta && (
+                <span className="rounded-full border border-sky-300/25 bg-sky-300/10 px-2 py-0.5 text-[10px] font-medium tracking-wide text-sky-200 uppercase">
+                  Beta
+                </span>
+              )}
+              {sectionFlags(id).premium && !premium && (
+                <Gem className="size-3.5 text-amber-300/80" aria-label="Premium" />
+              )}
               {"permission" in ADMIN_SECTIONS.find((s) => s.id === id)! && (
                 <span className="rounded-full border border-fuchsia-300/25 bg-fuchsia-300/10 px-2 py-0.5 text-[10px] font-medium tracking-wide text-fuchsia-200 uppercase">
                   Equipe

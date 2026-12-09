@@ -66,16 +66,23 @@ model User {
   // Cliente no Stripe (criado no primeiro checkout e reaproveitado depois).
   stripeCustomerId String? @unique
 
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
+  // Última troca do nome de usuário pelo painel (uma a cada 30 dias, ver src/lib/usernames.ts).
+  // null = nunca trocou.
+  usernameChangedAt DateTime?
+
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
   profile        Profile?
   challenges     AuthChallenge[]
   trustedDevices TrustedDevice[]
   likes          ProfileLike[]
-  premiumGrants  PremiumGrant[]  @relation("PremiumGrantUser")
-  grantedPremium PremiumGrant[]  @relation("PremiumGrantGrantedBy")
-  auditAsActor   AuditLog[]      @relation("AuditActor")
-  auditAsTarget  AuditLog[]      @relation("AuditTarget")
+  premiumGrants  PremiumGrant[]   @relation("PremiumGrantUser")
+  comments       ProfileComment[]
+  grantedPremium PremiumGrant[]   @relation("PremiumGrantGrantedBy")
+  auditAsActor   AuditLog[]       @relation("AuditActor")
+  auditAsTarget  AuditLog[]       @relation("AuditTarget")
+  // Visitas que esta conta fez a perfis de outras pessoas (estatísticas do dono do perfil).
+  profileVisits  ProfileVisit[]   @relation("ProfileVisitor")
 
   @@index([role])
 }
@@ -154,6 +161,7 @@ enum ChallengePurpose {
   PASSWORD_RESET // "esqueci minha senha"
   EMAIL_ADD // conta antiga cadastrando o primeiro e-mail
   EMAIL_CHANGE // troca de e-mail: código no e-mail atual E no novo
+  USERNAME_CHANGE // troca do @usuário (o de login e o do endereço do perfil)
 }
 
 /// Código de verificação de 6 dígitos. O código nunca é gravado em texto: só o HMAC dele.
@@ -246,10 +254,23 @@ model Profile {
   discordLastOnlineAt DateTime?
 
   // Métricas
-  viewsCount Int           @default(0)
+  viewsCount Int            @default(0)
+  // Detalhe das visitas e dos cliques nos links (aba Estatísticas, Premium). Ficam 90 dias.
+  visits     ProfileVisit[]
+  linkClicks LinkClick[]
   // Total de curtidas (cache de ProfileLike, atualizado na mesma transação de cada curtida).
-  likesCount Int           @default(0)
+  likesCount Int            @default(0)
   likes      ProfileLike[]
+
+  // Recursos Premium (só aparecem no perfil público enquanto o dono for Premium; os dados ficam
+  // guardados se o Premium acabar e voltam sozinhos quando ele voltar).
+  // Jogos favoritos: [{ appId, name, imageUrl }] da Steam (ver src/lib/steam.ts), até 6.
+  favoriteGames   Json             @default("[]")
+  // Arrumação dos blocos (beta). null = arrumação padrão. Ver src/lib/profile-layout.ts.
+  layout          Json?
+  // Mural de comentários ligado. Os comentários só aparecem depois que o dono aprova.
+  commentsEnabled Boolean          @default(true)
+  comments        ProfileComment[]
 
   // Redes Sociais
   socialLinks SocialLink[]
@@ -294,13 +315,52 @@ model SocialLink {
   label      String?
   url        String
   iconName   String
-  orderIndex Int     @default(0)
-  isActive   Boolean @default(true)
+  orderIndex Int         @default(0)
+  isActive   Boolean     @default(true)
+  clicks     LinkClick[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([profileId, orderIndex])
+}
+
+/// Tipo de aparelho de quem visitou ou clicou (computador, tablet ou celular, em pé ou deitado).
+enum DeviceKind {
+  DESKTOP
+  TABLET
+  PHONE
+}
+
+/// Uma visita contada no perfil: no máximo uma por navegador (e por IP) a cada 24h, a mesma regra do
+/// contador de visualizações. visitorId só existe quando quem visitou estava logado (o dono vê quem
+/// foi); visitante sem conta entra só nos totais. Visitas do próprio dono não são gravadas.
+/// Linhas com mais de 90 dias são apagadas (ver src/lib/visit-stats.ts).
+model ProfileVisit {
+  id        String     @id @default(uuid())
+  profileId String
+  profile   Profile    @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  visitorId String?
+  visitor   User?      @relation("ProfileVisitor", fields: [visitorId], references: [id], onDelete: SetNull)
+  device    DeviceKind
+  createdAt DateTime   @default(now())
+
+  @@index([profileId, createdAt])
+  @@index([visitorId])
+}
+
+/// Um clique num link de rede social do perfil (limitado por IP, para não inflar). Não guarda quem clicou.
+model LinkClick {
+  id        String     @id @default(uuid())
+  profileId String
+  profile   Profile    @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  linkId    String
+  link      SocialLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  device    DeviceKind
+  createdAt DateTime   @default(now())
+
+  @@index([profileId, createdAt])
+  @@index([linkId])
 }
 
 /// Uma curtida de uma conta em um perfil. Só contas logadas (com e-mail confirmado) curtem, e cada
@@ -315,4 +375,26 @@ model ProfileLike {
 
   @@unique([profileId, userId])
   @@index([userId])
+}
+
+enum CommentStatus {
+  PENDING // esperando o dono do perfil decidir (não aparece no perfil)
+  APPROVED // aprovado pelo dono: aparece no mural do perfil
+}
+
+/// Comentário deixado por uma conta no mural de um perfil. Nasce PENDING e só vai ao perfil público
+/// depois que o dono aprova. Recusar apaga o comentário (não há "recusado" guardado).
+model ProfileComment {
+  id         String        @id @default(uuid())
+  profileId  String
+  profile    Profile       @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  authorId   String
+  author     User          @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  body       String
+  status     CommentStatus @default(PENDING)
+  reviewedAt DateTime?
+  createdAt  DateTime      @default(now())
+
+  @@index([profileId, status, createdAt])
+  @@index([authorId, profileId])
 }

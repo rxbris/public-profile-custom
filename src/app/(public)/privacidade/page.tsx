@@ -15,7 +15,7 @@ const mail = (
 
 export default function PrivacyPage() {
   return (
-    <LegalPage eyebrow="Legal" title="Política de Privacidade" updated="7 de dezembro de 2026">
+    <LegalPage eyebrow="Legal" title="Política de Privacidade" updated="8 de dezembro de 2026">
       <p>
         O {BRAND_NAME} é um projeto pessoal para criar uma página de perfil personalizada. Esta política explica, em linguagem
         simples, quais dados guardamos, por que guardamos e o que você pode fazer com eles, de acordo com a Lei Geral de Proteção
@@ -49,6 +49,12 @@ export default function PrivacyPage() {
             <B>Visualizações:</B> contamos quantas vezes cada perfil foi visto. Para não contar a mesma pessoa várias vezes,
             usamos um cookie e um hash do IP, que não identificam quem visitou.
           </li>
+          <li>
+            <B>Estatísticas de visitas:</B> para cada visita contada e cada clique nos links de um perfil, guardamos o tipo de
+            aparelho (computador, celular ou tablet) e a data. Se você visitar um perfil estando logado, a sua conta fica
+            registrada na visita, e o dono do perfil, se for Premium, vê o seu nome de usuário na lista de quem visitou. Sem
+            estar logado, a visita entra só nos totais, sem identificar ninguém. Cliques nos links nunca guardam quem clicou.
+          </li>
         </List>
       </Section>
 
@@ -56,10 +62,11 @@ export default function PrivacyPage() {
         <List>
           <li>Criar e manter a sua conta e exibir o seu perfil.</li>
           <li>
-            Enviar códigos de verificação (cadastro, login, troca de senha e de e-mail, recuperação de senha) e avisos de segurança.
+            Enviar códigos de verificação (cadastro, login, troca de senha, de e-mail e de nome de usuário, recuperação de senha) e avisos de segurança.
           </li>
           <li>Proteger as contas contra acessos indevidos, spam e abusos.</li>
           <li>Processar os pagamentos do Premium e liberar os recursos pagos.</li>
+          <li>Mostrar ao dono de cada perfil as estatísticas de visitas do próprio perfil.</li>
         </List>
         <p>Não vendemos, alugamos nem compartilhamos seus dados para publicidade. Não enviamos e-mails de marketing.</p>
       </Section>
@@ -113,7 +120,8 @@ export default function PrivacyPage() {
       <Section title="5. Por quanto tempo guardamos">
         <p>
           Os dados da conta e do perfil ficam guardados enquanto a conta existir. Códigos de verificação expiram em 10 minutos e
-          são apagados em seguida; dispositivos confiáveis expiram em 30 dias. Quando a conta é excluída, o perfil e os arquivos
+          são apagados em seguida; dispositivos confiáveis expiram em 30 dias; as estatísticas de visitas e cliques são apagadas
+          depois de 90 dias. Quando a conta é excluída, o perfil e os arquivos
           enviados são apagados.
         </p>
       </Section>

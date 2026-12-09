@@ -52,6 +52,7 @@ const KIND: Record<ChallengePurpose, CodeEmailKind> = {
   PASSWORD_RESET: "password_reset",
   EMAIL_ADD: "email_add",
   EMAIL_CHANGE: "email_change_old",
+  USERNAME_CHANGE: "username_change",
 };
 
 /** Consome um envio do limite por e-mail (8/h). Também usado pelo cadastro fictício, para responder igual. */

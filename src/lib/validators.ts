@@ -79,6 +79,9 @@ export const newUsernameSchema = usernameSchema.pipe(
     .refine((v) => !v.includes(".."), "Usuário não pode ter pontos seguidos."),
 );
 
+/** Troca do próprio nome de usuário pelo painel (o código vai ao e-mail da conta). */
+export const changeUsernameSchema = z.object({ newUsername: newUsernameSchema }).strict();
+
 // Senhas mais usadas (vazamentos públicos) que passariam no tamanho mínimo.
 const COMMON_PASSWORDS: ReadonlySet<string> = new Set([
   "12345678", "123456789", "1234567890", "12341234", "11111111", "00000000", "87654321", "123123123",

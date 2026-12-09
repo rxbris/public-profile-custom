@@ -9,7 +9,7 @@ import {
   AUDIO_VOLUME_EVENT,
   readStoredVolume,
 } from "@/components/public/BackgroundMedia";
-import { formatTime } from "@/lib/utils";
+import { formatTime, cn } from "@/lib/utils";
 import { cardSurfaceStyle, type CardSurface } from "@/lib/card-surface";
 import type { PublicTrack } from "@/types";
 
@@ -32,10 +32,13 @@ export default function AudioPlayer({
   tracks,
   shuffle = false,
   surface,
+  className,
 }: {
   tracks: PublicTrack[];
   shuffle?: boolean;
   surface: CardSurface;
+  /** Ajustes de posição (ex.: numa coluna lateral do layout Premium). */
+  className?: string;
 }) {
   const audioRef = useRef<HTMLAudioElement>(null);
   // Ordem de reprodução (índices de `tracks`), definida no cliente após a hidratação; null = ainda não definida.
@@ -177,7 +180,10 @@ export default function AudioPlayer({
   return (
     <section
       aria-label="Player de música"
-      className="mx-auto mt-4 w-[calc(100%-16px)] max-w-[668px] rounded-3xl border border-white/[0.06] px-4 pt-4 pb-3 shadow-2xl motion-safe:animate-[card-in_0.45s_cubic-bezier(0.22,1,0.36,1)_0.06s_backwards]"
+      className={cn(
+        "mx-auto mt-4 w-[calc(100%-16px)] max-w-[668px] rounded-3xl border border-white/[0.06] px-4 pt-4 pb-3 shadow-2xl motion-safe:animate-[card-in_0.45s_cubic-bezier(0.22,1,0.36,1)_0.06s_backwards]",
+        className,
+      )}
       style={cardSurfaceStyle(surface)}
     >
       <audio

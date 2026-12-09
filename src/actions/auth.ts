@@ -29,12 +29,12 @@ import { GOOGLE_SIGNUP_COOKIE, readGoogleSignup } from "@/lib/google-oauth";
 import { consumeRateLimit, hashKey, trustedClientIp } from "@/lib/rate-limit";
 import { banMessage, isBanActive } from "@/lib/roles";
 import { forgetTrustedDevices, isTrustedDevice, trustThisDevice } from "@/lib/trusted-device";
-import { isReservedUsername, normalizeUsername } from "@/lib/usernames";
+import { normalizeUsername } from "@/lib/usernames";
+import { usernameStatus, type UsernameStatus } from "@/lib/username-status";
 import {
   fieldErrorsOf,
   idSchema,
   loginIdentifierSchema,
-  newUsernameSchema,
   resetPasswordSchema,
   signupSchema,
   usernameSchema,
@@ -190,23 +190,7 @@ export async function resendCode(challengeId: unknown): Promise<ActionResult> {
 // Cadastro
 // ---------------------------------------------------------------------------
 
-export type UsernameStatus = { available: boolean; message: string };
-
-/** Disponibilidade de um nome NOVO. "Indisponível" não diz se a conta está ativa, banida ou é reservada. */
-async function usernameStatus(raw: unknown): Promise<UsernameStatus> {
-  const parsed = newUsernameSchema.safeParse(raw);
-  if (!parsed.success) return { available: false, message: parsed.error.issues[0]?.message ?? "Usuário inválido." };
-  const username = normalizeUsername(parsed.data);
-  const taken =
-    isReservedUsername(username) ||
-    !!(await prisma.user.findFirst({
-      where: { username: { equals: username, mode: "insensitive" } },
-      select: { id: true },
-    }));
-  return taken
-    ? { available: false, message: "Este nome de usuário não está disponível. Escolha outro." }
-    : { available: true, message: "Usuário disponível." };
-}
+export type { UsernameStatus };
 
 /** Checagem ao vivo enquanto a pessoa digita. O banco (@unique) continua sendo a garantia final. */
 export async function checkUsername(raw: unknown): Promise<UsernameStatus> {
@@ -421,5 +405,5 @@ export async function logoutAction(): Promise<void> {
   const session = await verifySession();
   if (session) await revokeSessions(session.userId);
   await clearSessionCookie();
-  redirect("/login");
+  redirect("/");
 }

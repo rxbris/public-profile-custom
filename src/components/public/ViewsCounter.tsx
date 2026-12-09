@@ -4,11 +4,36 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { noopSubscribe } from "@/hooks/noopSubscribe";
 import { Eye } from "lucide-react";
 import { formatCount } from "@/lib/utils";
+import { currentDevice } from "@/lib/devices";
 
 /** Recontagem a cada 15 min por aba no máximo; o servidor ainda limita a 1x/24h por navegador e IP. */
 const RECOUNT_MS = 15 * 60_000;
 
 const viewedKey = (username: string) => `mypfp:viewed:${username.toLowerCase()}`;
+
+/**
+ * Até a hidratação o perfil tem as duas árvores (computador/celular e tablet), cada uma com um contador:
+ * os dois dividem a mesma requisição, e a visita é registrada uma vez só.
+ */
+const inflight = new Map<string, Promise<number | null>>();
+
+function registerView(username: string): Promise<number | null> {
+  const key = username.toLowerCase();
+  let pending = inflight.get(key);
+  if (!pending) {
+    pending = fetch("/api/views", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, device: currentDevice() }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { views?: number } | null) => (typeof data?.views === "number" ? data.views : null))
+      .catch(() => null)
+      .finally(() => setTimeout(() => inflight.delete(key), 1000));
+    inflight.set(key, pending);
+  }
+  return pending;
+}
 
 /** Último total que esta aba já mostrou (0 sem storage ou no servidor). */
 function readSeen(countKey: string): number {
@@ -38,27 +63,21 @@ export function ViewsCounter({ username, initialViews }: { username: string; ini
     } catch {
       // Sem sessionStorage: consulta normalmente.
     }
-    const controller = new AbortController();
-    fetch("/api/views", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username }),
-      signal: controller.signal,
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { views?: number } | null) => {
-        if (typeof data?.views === "number") {
-          setFetched(data.views);
-          try {
-            sessionStorage.setItem(key, String(Date.now()));
-            sessionStorage.setItem(countKey, String(data.views));
-          } catch {
-            // Ignora modo privado sem storage.
-          }
-        }
-      })
-      .catch(() => undefined);
-    return () => controller.abort();
+    // Sem abort ao desmontar: a requisição é dividida com o outro contador (ver registerView).
+    let active = true;
+    registerView(username).then((views) => {
+      if (views === null) return;
+      try {
+        sessionStorage.setItem(key, String(Date.now()));
+        sessionStorage.setItem(countKey, String(views));
+      } catch {
+        // Ignora modo privado sem storage.
+      }
+      if (active) setFetched(views);
+    });
+    return () => {
+      active = false;
+    };
   }, [username, key, countKey]);
 
   return (

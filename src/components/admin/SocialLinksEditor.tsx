@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, useState, useTransition, type KeyboardEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Reorder, useDragControls } from "framer-motion";
 import { Eye, EyeOff, GripVertical, Pencil, Trash2 } from "lucide-react";
@@ -8,7 +8,7 @@ import { saveSocialLinks } from "@/actions/admin";
 import { PICKER_PLATFORMS, PLATFORM_LABELS, SocialIcon, brandLogoSrc } from "@/components/icons/SocialIcons";
 import { cn } from "@/lib/utils";
 import type { AdminSocialLink } from "@/types";
-import { SaveBar } from "./CardAppearance";
+import { SaveBar, useSaveBarEffects } from "./CardAppearance";
 import { cardClass, inputBase, inputErr, inputOk, panelClass, type Notice } from "./ui";
 import { SectionHeading } from "./SectionHeading";
 
@@ -75,18 +75,7 @@ export default function SocialLinksEditor({ links: serverLinks }: { links: Admin
   const [focusKey, setFocusKey] = useState<string | null>(null);
   const draftSeq = useRef(0);
 
-  // A mensagem "salvo" some sozinha; sair da página com edições pendentes pede confirmação.
-  useEffect(() => {
-    if (notice?.kind !== "ok") return;
-    const t = setTimeout(() => setNotice(null), 2200);
-    return () => clearTimeout(t);
-  }, [notice]);
-  useEffect(() => {
-    if (!dirty) return;
-    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [dirty]);
+  useSaveBarEffects(dirty, notice, setNotice);
 
   const edit = (fn: (list: Item[]) => Item[]) => {
     setDraft((d) => fn(d ?? savedItems));

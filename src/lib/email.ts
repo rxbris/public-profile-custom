@@ -69,7 +69,8 @@ export type CodeEmailKind =
   | "password_reset"
   | "email_add"
   | "email_change_old"
-  | "email_change_new";
+  | "email_change_new"
+  | "username_change";
 
 const CODE_COPY: Record<CodeEmailKind, { subject: string; title: string; intro: string }> = {
   signup: {
@@ -107,6 +108,12 @@ const CODE_COPY: Record<CodeEmailKind, { subject: string; title: string; intro: 
     title: "Confirme o novo e-mail",
     intro: "Este é o código enviado ao NOVO e-mail da sua conta. Use-o junto com o código enviado ao e-mail atual.",
   },
+  username_change: {
+    subject: "Confirme a troca do nome de usuário",
+    title: "Troca de nome de usuário",
+    intro:
+      "Recebemos um pedido para trocar o nome de usuário da sua conta (o do login e o do endereço do perfil). Use o código abaixo para confirmar.",
+  },
 };
 
 export function codeEmail(kind: CodeEmailKind, code: string, username?: string): Omit<MailMessage, "to"> {
@@ -127,7 +134,7 @@ export function codeEmail(kind: CodeEmailKind, code: string, username?: string):
   };
 }
 
-export type SecurityNoticeKind = "password_changed" | "email_changed" | "signup_attempt";
+export type SecurityNoticeKind = "password_changed" | "email_changed" | "username_changed" | "signup_attempt";
 
 const NOTICE_COPY: Record<SecurityNoticeKind, { subject: string; body: string; warn: string }> = {
   password_changed: {
@@ -138,6 +145,11 @@ const NOTICE_COPY: Record<SecurityNoticeKind, { subject: string; body: string; w
   email_changed: {
     subject: "O e-mail da sua conta foi alterado",
     body: "O e-mail vinculado à sua conta acabou de ser trocado. As sessões abertas foram desconectadas e, a partir de agora, os códigos de verificação vão para o novo e-mail.",
+    warn: `Se não foi você, entre em contato com o suporte do ${BRAND_NAME} imediatamente.`,
+  },
+  username_changed: {
+    subject: "O seu nome de usuário foi alterado",
+    body: "O nome de usuário da sua conta acabou de ser trocado. A partir de agora, use o novo nome para entrar, e o seu perfil fica no novo endereço. O endereço antigo deixou de funcionar.",
     warn: `Se não foi você, entre em contato com o suporte do ${BRAND_NAME} imediatamente.`,
   },
   signup_attempt: {

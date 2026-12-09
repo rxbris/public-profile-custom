@@ -24,7 +24,7 @@ import {
   stagedUploadSchema,
   tracksSaveSchema,
 } from "@/lib/validators";
-import type { ActionResult, AdminSocialLink, AdminTrack, UploadKind } from "@/types";
+import { FREE_TRACKS, MAX_TRACKS, tracksLimit, type ActionResult, type AdminSocialLink, type AdminTrack, type UploadKind } from "@/types";
 
 // Mídias do perfil: só entram pelo painel como arquivo preparado em /api/upload (posse verificada).
 const PROFILE_MEDIA_KINDS = ["background", "avatar", "cursor"] as const;
@@ -52,11 +52,15 @@ function withProfileLock<T>(profileId: string, fn: (tx: Prisma.TransactionClient
  * Camada 3: toda mutação passa por aqui — sessão válida + perfil do próprio usuário + e-mail confirmado
  * (conta antiga sem e-mail entra sem código: até cadastrar um, só pode fazer isso, nada do painel).
  */
-async function authorizedProfileId(): Promise<string> {
+async function authorizedProfile() {
   const auth = await getAuthorizedProfile();
   if (!auth) throw new UnauthorizedError();
   if (!auth.session.email) throw new EmailRequiredError();
-  return auth.profile.id;
+  return auth;
+}
+
+async function authorizedProfileId(): Promise<string> {
+  return (await authorizedProfile()).profile.id;
 }
 
 function run<T>(fn: () => Promise<ActionResult<T>>): Promise<ActionResult<T>> {
@@ -289,13 +293,18 @@ export async function saveSocialLinks(input: unknown): Promise<ActionResult<Admi
  */
 export async function saveTracks(input: unknown): Promise<ActionResult<AdminTrack[]>> {
   return run(async () => {
-    const profileId = await authorizedProfileId();
+    const auth = await authorizedProfile();
+    const profileId = auth.profile.id;
     const parsed = tracksSaveSchema.safeParse(input);
     if (!parsed.success) {
       const first = parsed.error.issues[0]?.message;
       return { ok: false, error: first ? `Áudios: ${first}` : "Áudios inválidos." };
     }
     const { tracks, shuffleTracks } = parsed.data;
+    // Sem Premium: até 2 músicas. Quem perdeu o Premium com mais faixas só salva depois de tirar as sobras.
+    if (tracks.length > tracksLimit(auth.session.premium)) {
+      return { ok: false, error: `Sem Premium, o player aceita até ${FREE_TRACKS} músicas. Assine para usar até ${MAX_TRACKS}.` };
+    }
 
     // Arquivos preparados: conferidos antes da transação (leitura do armazenamento).
     const files: { audioUrl?: string; coverUrl?: string | null }[] = [];

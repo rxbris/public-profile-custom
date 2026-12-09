@@ -3,6 +3,7 @@ import type Stripe from "stripe";
 import { prisma } from "@/lib/db";
 import { stripe } from "@/lib/stripe";
 import { subscriptionGrantState } from "@/lib/billing";
+import { revalidateProfilePages } from "@/lib/revalidate";
 
 /**
  * Leva o estado do Stripe para as concessões Premium. Só o webhook (assinado) chama isto: nada que o
@@ -13,6 +14,15 @@ import { subscriptionGrantState } from "@/lib/billing";
 function idOf(ref: string | { id: string } | null | undefined): string | null {
   if (!ref) return null;
   return typeof ref === "string" ? ref : ref.id;
+}
+
+/**
+ * O perfil público mostra os recursos Premium só enquanto o dono é Premium: quando uma concessão muda,
+ * a página dele é refeita na hora (sem esperar o cache de 2 minutos).
+ */
+async function refreshProfiles(where: { stripeSubscriptionId?: string; stripeCheckoutSessionId?: string; userId?: string }) {
+  const grants = await prisma.premiumGrant.findMany({ where, select: { user: { select: { username: true } } } });
+  for (const username of new Set(grants.map((g) => g.user.username))) revalidateProfilePages(username);
 }
 
 /** Dono de um pagamento: o userId gravado no metadata ou, sem ele, o dono do cliente Stripe. */
@@ -41,6 +51,7 @@ export async function syncSubscription(subscriptionId: string): Promise<void> {
       where: { stripeSubscriptionId: sub.id, revokedAt: null },
       data: { revokedAt: new Date(), expiresAt: state.expiresAt ?? undefined },
     });
+    await refreshProfiles({ stripeSubscriptionId: sub.id });
     return;
   }
 
@@ -55,6 +66,7 @@ export async function syncSubscription(subscriptionId: string): Promise<void> {
     create: { userId, source: "STRIPE_MONTHLY", stripeSubscriptionId: sub.id, expiresAt: state.expiresAt },
     update: { expiresAt: state.expiresAt, revokedAt: null },
   });
+  await refreshProfiles({ userId });
 }
 
 /**
@@ -79,6 +91,7 @@ export async function grantLifetime(session: Stripe.Checkout.Session): Promise<v
     create: { userId, source: "STRIPE_LIFETIME", stripeCheckoutSessionId: session.id, expiresAt: null },
     update: {},
   });
+  await refreshProfiles({ userId });
 
   if (!customer) return;
   try {
@@ -101,6 +114,7 @@ export async function revokeLifetimeForPaymentIntent(paymentIntentId: string): P
     where: { stripeCheckoutSessionId: session.id, source: "STRIPE_LIFETIME", revokedAt: null },
     data: { revokedAt: new Date() },
   });
+  await refreshProfiles({ stripeCheckoutSessionId: session.id });
 }
 
 /** Aplica um evento do webhook. Eventos que não interessam são ignorados. */

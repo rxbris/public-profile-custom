@@ -1,5 +1,12 @@
 @import "tailwindcss";
 
+/* Tablet no perfil público, em pé ou deitado (mesma consulta de TABLET_QUERY em src/lib/devices.ts). */
+@custom-variant tablet {
+  @media (min-width: 768px) and (max-width: 1279.98px) and (min-height: 500.02px), (min-width: 1024px) and (max-width: 1279.98px), (min-width: 1280px) and (max-width: 1366px) and (pointer: coarse) {
+    @slot;
+  }
+}
+
 @theme inline {
   --color-background: #0a0a0a;
   --color-foreground: #ededed;
@@ -544,24 +551,6 @@ html[data-lite] *::after {
 @keyframes glow-spin {
   to {
     transform: rotate(1turn);
-  }
-}
-
-/* Entra ao rolar: sobe e aparece quando o elemento entra na tela. Usa a própria rolagem como relógio
-   (scroll-driven animation, sem JS); navegador sem suporte mostra tudo parado, já visível. */
-@keyframes reveal-up {
-  from {
-    opacity: 0;
-    transform: translateY(28px) scale(0.98);
-  }
-}
-@supports (animation-timeline: view()) {
-  @media (prefers-reduced-motion: no-preference) {
-    .reveal {
-      animation: reveal-up linear both;
-      animation-timeline: view();
-      animation-range: entry 0% entry 55%;
-    }
   }
 }
 

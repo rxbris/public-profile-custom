@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useSyncExternalStore, type ReactNode } from "react";
-import { Gem, History, ImageIcon, LayoutGrid, Link2, ShieldCheck, UserRound } from "lucide-react";
+import { Gamepad2, Gem, History, ImageIcon, LayoutGrid, LayoutTemplate, Link2, MessageSquare, ShieldCheck, UserRound } from "lucide-react";
 import { can, type Permission, type Role } from "@/lib/roles";
 
 /**
  * Abas do painel: cada uma mostra só a sua seção. Abas com `permission` só aparecem para quem tem
  * essa permissão (o conteúdo nem é renderizado para os outros, e as ações conferem no servidor).
+ * Abas com `premium` aparecem para todos, mas só funcionam com Premium (quem não tem vê uma prévia
+ * com o convite para assinar). `beta` = recurso em teste, liberado antes para o Premium.
  */
 export const ADMIN_SECTIONS = [
   { id: "admin", label: "Admin", icon: ShieldCheck, permission: "users.view" },
@@ -15,10 +17,19 @@ export const ADMIN_SECTIONS = [
   { id: "midia", label: "Mídia", icon: ImageIcon },
   { id: "identidade", label: "Identidade", icon: UserRound },
   { id: "redes", label: "Redes", icon: Link2 },
+  { id: "jogos", label: "Jogos", icon: Gamepad2 },
+  { id: "comentarios", label: "Comentários", icon: MessageSquare, premium: true },
+  { id: "layout", label: "Layout", icon: LayoutTemplate, premium: true, beta: true },
   { id: "premium", label: "Premium", icon: Gem },
 ] as const;
 
 export type SectionId = (typeof ADMIN_SECTIONS)[number]["id"];
+
+/** Aba que só funciona com Premium / recurso em teste (beta). */
+export function sectionFlags(id: SectionId): { premium: boolean; beta: boolean } {
+  const section = ADMIN_SECTIONS.find((s) => s.id === id);
+  return { premium: !!section && "premium" in section, beta: !!section && "beta" in section };
+}
 
 /** A aba aparece para este cargo? */
 export function canSeeSection(id: SectionId, role: Role): boolean {

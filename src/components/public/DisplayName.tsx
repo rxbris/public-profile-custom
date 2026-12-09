@@ -12,8 +12,9 @@ import { cn } from "@/lib/utils";
  * descem juntos para uma linha logo abaixo do nome. O tamanho dos badges acompanha a largura.
  *
  * Com `fit`, o nome se ajusta ao espaço: começa em `fit.max` px e diminui até caber numa linha só
- * (junto dos badges ao lado), sem passar de `fit.min`. Só um nome longo demais até no mínimo quebra
- * linha. Recalcula ao redimensionar e quando a fonte escolhida termina de carregar.
+ * (junto dos badges ao lado), sem passar de `fit.min`. Se nem no mínimo couber ao lado dos badges mas
+ * couber sozinho, os badges descem para a linha de baixo (o nome nunca parte no meio). Só um nome
+ * longo demais até sozinho quebra linha. Recalcula ao redimensionar e quando a fonte termina de carregar.
  */
 export function DisplayName({
   name,
@@ -41,6 +42,7 @@ export function DisplayName({
 
   const wrapRef = useRef<HTMLDivElement>(null);
   const nameRef = useRef<HTMLElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
   const badgesRef = useRef<HTMLSpanElement>(null);
   const fitMin = fit?.min;
   const fitMax = fit?.max;
@@ -53,17 +55,22 @@ export function DisplayName({
     if (!wrap || !el || fitMin === undefined || fitMax === undefined) return;
 
     const apply = () => {
+      const row = rowRef.current;
       const badgesBox = badgesRef.current;
-      const gap = badgesBox ? parseFloat(getComputedStyle(el.parentElement!).columnGap) || 0 : 0;
-      const available = wrap.clientWidth - (badgesBox ? badgesBox.offsetWidth + gap : 0);
-      if (available <= 0) return;
+      const gap = badgesBox && row ? parseFloat(getComputedStyle(row).columnGap) || 0 : 0;
+      const full = wrap.clientWidth;
+      const beside = full - (badgesBox ? badgesBox.offsetWidth + gap : 0);
+      if (full <= 0) return;
       // Mede o nome inteiro numa linha no tamanho máximo e escala proporcionalmente.
       el.style.whiteSpace = "nowrap";
       el.style.fontSize = `${fitMax}px`;
       const natural = el.scrollWidth;
-      const ideal = natural > available ? Math.floor((fitMax * available) / natural) : fitMax;
-      const size = Math.max(fitMin, ideal);
-      el.style.fontSize = `${size}px`;
+      const fitIn = (space: number) => (natural > space ? Math.floor((fitMax * space) / natural) : fitMax);
+      // Não cabe ao lado dos badges nem no mínimo, mas cabe sozinho: os badges descem.
+      const badgesBelow = !!badgesBox && fitIn(beside) < fitMin && fitIn(full) >= fitMin;
+      if (row) row.style.flexWrap = badgesBelow ? "wrap" : "";
+      const ideal = fitIn(badgesBelow ? full : Math.max(beside, 1));
+      el.style.fontSize = `${Math.max(fitMin, ideal)}px`;
       // Nem no mínimo coube: deixa quebrar linha em vez de vazar do card.
       el.style.whiteSpace = ideal < fitMin ? "normal" : "nowrap";
     };
@@ -92,7 +99,7 @@ export function DisplayName({
 
   return (
     <div ref={wrapRef} className="flex w-full min-w-0 flex-col items-center gap-[clamp(4px,1vw,8px)]">
-      <div className="flex max-w-full min-w-0 items-center justify-center gap-[clamp(6px,1.6vw,12px)]">
+      <div ref={rowRef} className="flex max-w-full min-w-0 items-center justify-center gap-[clamp(6px,1.6vw,12px)] gap-y-1">
         <Tag
           ref={nameRef as never}
           // data-text: o efeito de corrupção desenha cópias do nome em ::before/::after

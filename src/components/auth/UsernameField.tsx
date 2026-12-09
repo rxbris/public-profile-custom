@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { Check, Loader2, X } from "lucide-react";
 import { useUsernameCheck } from "@/hooks/useUsernameCheck";
 import { cn } from "@/lib/utils";
@@ -12,13 +13,20 @@ export function UsernameField({
   inputClass,
   error,
   initialValue = "",
+  onAvailable,
 }: {
   inputClass: string;
   error?: string;
   /** Nome vindo da página inicial: já começa checando a disponibilidade. */
   initialValue?: string;
+  /** Avisado quando a checagem ao vivo confirma que o nome está livre. */
+  onAvailable?: () => void;
 }) {
   const { value, state, onChange } = useUsernameCheck(initialValue);
+
+  useEffect(() => {
+    if (state.kind === "done" && state.available) onAvailable?.();
+  }, [state, onAvailable]);
 
   const bad = !!error || (state.kind === "done" && !state.available);
   const message =

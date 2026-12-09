@@ -126,19 +126,26 @@ function cdnUrl(origin: string, prefix: string, rest: string): string | null {
   }
 }
 
+/** Pastas do media.discordapp.net que o Discord usa nas imagens "mp:" (link externo e anexos). */
+const MEDIA_PROXY_PREFIXES = ["/external/", "/attachments/"];
+
 function activityImage(activity: LanyardActivity): string | null {
   const img = activity.assets?.large_image;
-  if (!img) return null;
-  if (img.startsWith("mp:external/")) {
-    return cdnUrl("https://media.discordapp.net", "/external/", img.slice("mp:external/".length));
-  }
-  if (img.startsWith("spotify:")) {
+  const appId = ok(SNOWFLAKE, activity.application_id) ? activity.application_id : null;
+  if (img?.startsWith("mp:")) {
+    const path = "/" + img.slice("mp:".length);
+    const prefix = MEDIA_PROXY_PREFIXES.find((p) => path.startsWith(p));
+    const url = prefix ? cdnUrl("https://media.discordapp.net", prefix, path.slice(prefix.length)) : null;
+    if (url) return url;
+  } else if (img?.startsWith("spotify:")) {
     const id = img.slice("spotify:".length);
     return ok(SPOTIFY_ID, id) ? `https://i.scdn.co/image/${id}` : null;
+  } else if (appId && ok(SNOWFLAKE, img)) {
+    return `https://cdn.discordapp.com/app-assets/${appId}/${img}.png`;
   }
-  return ok(SNOWFLAKE, activity.application_id) && ok(SNOWFLAKE, img)
-    ? `https://cdn.discordapp.com/app-assets/${activity.application_id}/${img}.png`
-    : null;
+  // Sem imagem própria (jogo detectado pelo Discord, sem Rich Presence, como Fortnite e Roblox): usa o
+  // ícone do aplicativo, igual ao Discord. O hash dele não vem na presença; o servidor busca e redireciona.
+  return appId ? `/api/discord/app-icon/${appId}` : null;
 }
 
 function badgesOf(flags: number | undefined) {
@@ -333,6 +340,8 @@ export default function ActivityWidget({
   surface,
 }: Props) {
   const lanyard = useLanyard(discordUserId);
+  // Imagem da atividade que falhou ao carregar (some e volta o ícone genérico até a imagem mudar).
+  const [brokenArt, setBrokenArt] = useState<string | null>(null);
   const spotify = lanyard?.listening_to_spotify ? lanyard.spotify : null;
   // Primeira atividade "de verdade": ignora o status customizado e o próprio Spotify (já tratado acima).
   const activity = lanyard?.activities.find((a) => a.type !== 4 && !(a.type === 2 && a.name === "Spotify")) ?? null;
@@ -426,13 +435,15 @@ export default function ActivityWidget({
     // @container: as medidas abaixo (cqi) acompanham a largura disponível no card do perfil, não a da tela.
     // Com espaço (≥ 480px), o widget ocupa 80% dessa largura, centralizado, mantendo os mesmos tamanhos;
     // em telas estreitas ele usa a largura toda para o nome não voltar a ser cortado.
+    // Caixa estreita (ex.: card numa coluna lateral): abaixo de 300 px, avatar, ícone e textos usam
+    // mínimos menores (@max-[300px]) para o nome e o jogo não sumirem em reticências.
     <div className="@container">
     <div
-      className="mx-auto w-full rounded-[20px] p-[clamp(13px,3.26cqi,20px)] @min-[480px]:w-[80%]"
+      className="mx-auto w-full rounded-[20px] p-[clamp(13px,3.26cqi,20px)] @max-[300px]:p-[10px] @min-[480px]:w-[80%]"
       style={presenceSurfaceStyle(surface)}
     >
-      <div className="flex items-center gap-[clamp(10px,2.94cqi,18px)]">
-        <div className="relative size-[clamp(50px,12.65cqi,77.5px)] shrink-0">
+      <div className="flex items-center gap-[clamp(10px,2.94cqi,18px)] @max-[300px]:gap-[8px]">
+        <div className="relative size-[clamp(50px,12.65cqi,77.5px)] shrink-0 @max-[300px]:size-[40px]">
           <div className="size-full overflow-hidden rounded-full bg-neutral-800">
             {avatar && (
               // eslint-disable-next-line @next/next/no-img-element -- imagens externas (Discord CDN)
@@ -452,13 +463,13 @@ export default function ActivityWidget({
           )}
           {/* Só com Discord conectado: no modo manual não existe status real para mostrar. */}
           {lanyard && (
-            <StatusIcon status={status} ring className="absolute -right-[3px] -bottom-[3px] z-10 size-[clamp(16px,3.6cqi,22px)]" />
+            <StatusIcon status={status} ring className="absolute -right-[3px] -bottom-[3px] z-10 size-[clamp(16px,3.6cqi,22px)] @max-[300px]:size-[14px]" />
           )}
         </div>
 
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-[clamp(5px,1.22cqi,7.5px)]">
-            <span className="truncate text-[clamp(16px,3.25cqi,19.9px)] leading-[1.33] font-semibold text-(--presence-text-1)">{name}</span>
+            <span className="truncate text-[clamp(16px,3.25cqi,19.9px)] @max-[300px]:text-[14px] leading-[1.33] font-semibold text-(--presence-text-1)">{name}</span>
             {tag && (
               <span
                 className="flex shrink-0 items-center gap-[5px] rounded-[7.5px] bg-white/10 px-[clamp(5px,1.22cqi,7.5px)] py-px text-[clamp(12px,2.37cqi,14.5px)] leading-[1.5] font-semibold text-neutral-200"
@@ -495,11 +506,11 @@ export default function ActivityWidget({
             )}
           </div>
           {line ? (
-            <p className="truncate text-[clamp(13.5px,2.68cqi,16.4px)] text-(--presence-text-3)">
+            <p className="truncate text-[clamp(13.5px,2.68cqi,16.4px)] @max-[300px]:text-[12px] text-(--presence-text-3)">
               {line.verb} <span className="font-medium text-(--presence-text-2)">{line.title}</span>
             </p>
           ) : customText || customEmoji ? (
-            <p className="flex min-w-0 items-center gap-[5px] text-[clamp(13.5px,2.68cqi,16.4px)] text-(--presence-text-3)">
+            <p className="flex min-w-0 items-center gap-[5px] text-[clamp(13.5px,2.68cqi,16.4px)] @max-[300px]:text-[12px] text-(--presence-text-3)">
               {customEmoji && (
                 // eslint-disable-next-line @next/next/no-img-element -- emoji customizado (Discord CDN)
                 <img src={customEmoji} alt="" loading="lazy" decoding="async" className="size-[clamp(17px,3.6cqi,22px)] shrink-0" />
@@ -507,18 +518,18 @@ export default function ActivityWidget({
               <span className="truncate">{customText}</span>
             </p>
           ) : (
-            <p className="flex min-w-0 items-center gap-[5px] text-[clamp(13.5px,2.68cqi,16.4px)] text-(--presence-text-3)">
+            <p className="flex min-w-0 items-center gap-[5px] text-[clamp(13.5px,2.68cqi,16.4px)] @max-[300px]:text-[12px] text-(--presence-text-3)">
               <StatusIcon status={status} className="size-[clamp(16px,3.26cqi,20px)] shrink-0" />
               <span className="truncate">{statusText}</span>
             </p>
           )}
           {line?.subtitle ? (
-            <p className="truncate text-[clamp(12.5px,2.48cqi,15.2px)] text-(--presence-text-4)">{line.subtitle}</p>
+            <p className="truncate text-[clamp(12.5px,2.48cqi,15.2px)] @max-[300px]:text-[11.5px] text-(--presence-text-4)">{line.subtitle}</p>
           ) : (
             // Com status customizado e sem atividade, o status (ex.: "Offline há 3 h") vai na segunda linha.
             !line &&
             (customText || customEmoji) && (
-              <p className="flex min-w-0 items-center gap-[5px] text-[clamp(12.5px,2.48cqi,15.2px)] text-(--presence-text-4)">
+              <p className="flex min-w-0 items-center gap-[5px] text-[clamp(12.5px,2.48cqi,15.2px)] @max-[300px]:text-[11.5px] text-(--presence-text-4)">
                 <StatusIcon status={status} className="size-[clamp(15px,3.1cqi,19px)] shrink-0" />
                 <span className="truncate">{statusText}</span>
               </p>
@@ -528,12 +539,20 @@ export default function ActivityWidget({
 
         {line && (
           <div
-            className="flex size-[clamp(54px,13.6cqi,83.5px)] shrink-0 items-center justify-center overflow-hidden rounded-[clamp(10px,2.37cqi,14.5px)] bg-white/5"
+            className="flex size-[clamp(54px,13.6cqi,83.5px)] shrink-0 @max-[300px]:size-[40px] @max-[300px]:rounded-[9px] items-center justify-center overflow-hidden rounded-[clamp(10px,2.37cqi,14.5px)] bg-white/5"
             title={line.artAlt}
           >
-            {line.art ? (
+            {line.art && line.art !== brokenArt ? (
               // eslint-disable-next-line @next/next/no-img-element -- capa externa (Spotify/Discord CDN)
-              <img src={line.art} alt={line.artAlt ?? ""} loading="lazy" decoding="async" className="size-full object-cover" />
+              <img
+                src={line.art}
+                alt={line.artAlt ?? ""}
+                loading="lazy"
+                decoding="async"
+                // Imagem que não carregou (ex.: jogo sem ícone no Discord): volta para o ícone genérico.
+                onError={() => setBrokenArt(line.art ?? null)}
+                className="size-full object-cover"
+              />
             ) : (
               <FallbackIcon className="size-[clamp(20px,4.3cqi,26.5px)] text-neutral-300" aria-hidden />
             )}

@@ -20,6 +20,10 @@ import {
   nextNameChangeAt,
 } from "@/lib/display-name";
 import { DEFAULT_AVATAR } from "@/lib/media-rules";
+import { nextUsernameChangeAt } from "@/lib/usernames";
+import { sanitizeLayout } from "@/lib/profile-layout";
+import { sanitizeFavoriteGames } from "@/lib/games";
+import type { InboxComment } from "@/lib/comments";
 import type { AdminUserRow } from "@/types";
 
 export default async function AdminPage() {
@@ -33,11 +37,15 @@ export default async function AdminPage() {
 
   // Lista de contas e log de auditoria: só são consultados (e só chegam ao navegador) para a equipe.
   const staff = can(session.role, "users.view");
-  const [users, audit, billing] = await Promise.all([
+  const [users, audit, billing, comments, account] = await Promise.all([
     staff ? listUsersForAdmin() : [],
     can(session.role, "audit.view") ? queryAuditLog({}) : null,
     billingStateFor(session.userId),
+    inboxFor(profile.id),
+    prisma.user.findUnique({ where: { id: session.userId }, select: { usernameChangedAt: true } }),
   ]);
+  // Troca do nome de usuário: uma a cada 30 dias.
+  const nextUsernameChange = nextUsernameChangeAt(account?.usernameChangedAt ?? null)?.toISOString() ?? null;
 
   return (
     <>
@@ -48,6 +56,9 @@ export default async function AdminPage() {
         links={profile.socialLinks}
         tracks={profile.tracks}
         account={{ email: session.email, hasPassword: session.hasPassword }}
+        premium={session.premium}
+        pendingComments={session.premium ? comments.pending.length : 0}
+        nextUsernameChangeAt={nextUsernameChange}
       />
 
       {/* Uma aba por vez: cada seção pesada é carregada sob demanda ao ser aberta */}
@@ -61,10 +72,11 @@ export default async function AdminPage() {
         storageEnabled={storageMode() !== "disabled"}
         badges={sanitizeBadges(profile.badges)}
         nextNameChangeAt={nextNameChangeAt(session.premium, profile.displayNameChangedAt)?.toISOString() ?? null}
+        nextUsernameChangeAt={nextUsernameChange}
         welcome={{
           displayName: profile.displayName,
           avatarUrl: profile.avatarUrl ?? DEFAULT_AVATAR,
-          hasHalo: profile.hasHaloEffect,
+          hasHalo: session.premium && profile.hasHaloEffect,
           views: profile.viewsCount,
           links: profile.socialLinks.filter((l) => l.isActive).length,
           tracks: profile.tracks.filter((t) => t.audioUrl).length,
@@ -105,6 +117,9 @@ export default async function AdminPage() {
           viewsCount: profile.viewsCount,
         }}
         socialLinks={profile.socialLinks}
+        favoriteGames={sanitizeFavoriteGames(profile.favoriteGames)}
+        layout={sanitizeLayout(profile.layout)}
+        comments={{ ...comments, enabled: profile.commentsEnabled }}
       />
     </>
   );
@@ -162,5 +177,36 @@ async function billingStateFor(userId: string): Promise<BillingState> {
     enabled: stripeConfigured(),
     sources: [...new Set(user?.premiumGrants.map((g) => g.source) ?? [])],
     hasCustomer: Boolean(user?.stripeCustomerId),
+  };
+}
+
+/** Caixa do mural: pendentes (mais antigos primeiro, na ordem em que chegaram) e aprovados (recentes primeiro). */
+async function inboxFor(profileId: string): Promise<{ pending: InboxComment[]; approved: InboxComment[] }> {
+  const rows = await prisma.profileComment.findMany({
+    where: { profileId },
+    orderBy: { createdAt: "desc" },
+    take: 200,
+    select: {
+      id: true,
+      body: true,
+      status: true,
+      createdAt: true,
+      author: { select: { username: true, profile: { select: { displayName: true, avatarUrl: true } } } },
+    },
+  });
+  const list: InboxComment[] = rows.map((c) => ({
+    id: c.id,
+    body: c.body,
+    status: c.status,
+    createdAt: c.createdAt.toISOString(),
+    author: {
+      username: c.author.username,
+      displayName: c.author.profile?.displayName ?? c.author.username,
+      avatarUrl: c.author.profile?.avatarUrl ?? null,
+    },
+  }));
+  return {
+    pending: list.filter((c) => c.status === "PENDING").reverse(),
+    approved: list.filter((c) => c.status === "APPROVED"),
   };
 }

@@ -106,20 +106,7 @@ export function AppearanceEditors({
   const appearanceDirty = cardDraft.dirty || presenceDraft.dirty;
   const dirty = appearanceDirty || Boolean(extra?.dirty);
 
-  // A mensagem "salvo" some sozinha depois de um tempo.
-  useEffect(() => {
-    if (result?.kind !== "ok") return;
-    const t = setTimeout(() => setResult(null), 2200);
-    return () => clearTimeout(t);
-  }, [result]);
-
-  // Avisa antes de sair da página com alterações não salvas.
-  useEffect(() => {
-    if (!dirty) return;
-    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [dirty]);
+  useSaveBarEffects(dirty, result, setResult);
 
   const save = () =>
     startTransition(async () => {
@@ -344,6 +331,29 @@ function PresenceEditor({
 // ---------------------------------------------------------------------------
 // Barra flutuante de salvar
 // ---------------------------------------------------------------------------
+
+/** Sair (ou recarregar) a página enquanto `active` pede confirmação do navegador. */
+export function useLeaveGuard(active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [active]);
+}
+
+/**
+ * O que toda aba com a barra flutuante faz: a mensagem "salvo" some sozinha depois de um tempo, e sair
+ * da página com mudanças não salvas pede confirmação.
+ */
+export function useSaveBarEffects(dirty: boolean, notice: Notice, setNotice: (notice: Notice) => void) {
+  useEffect(() => {
+    if (notice?.kind !== "ok") return;
+    const t = setTimeout(() => setNotice(null), 2200);
+    return () => clearTimeout(t);
+  }, [notice, setNotice]);
+  useLeaveGuard(dirty);
+}
 
 /**
  * Pílula fixa no canto inferior da tela. Entra com um pulo (mola) quando há alterações, mostra

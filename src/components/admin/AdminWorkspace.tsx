@@ -13,6 +13,10 @@ import type { CardSurface, PresenceSurface } from "@/lib/card-surface";
 import type { BadgeId } from "@/lib/badges";
 import type { DisplayNameEffect, DisplayNameFont } from "@/lib/display-name";
 import type { Role } from "@/lib/roles";
+import type { FavoriteGame } from "@/lib/games";
+import type { ProfileLayout } from "@/lib/profile-layout";
+import type { InboxComment } from "@/lib/comments";
+import { PremiumGate } from "./PremiumGate";
 
 function TabLoading() {
   return (
@@ -27,6 +31,10 @@ const ProfileEditor = dynamic(() => import("./ProfileEditor"), { loading: () => 
 const SocialLinksEditor = dynamic(() => import("./SocialLinksEditor"), { loading: () => <TabLoading /> });
 const UsersAdmin = dynamic(() => import("./UsersAdmin").then((m) => m.UsersAdmin), { loading: () => <TabLoading /> });
 const PremiumPlans = dynamic(() => import("./PremiumPlans"), { loading: () => <TabLoading /> });
+const FavoriteGamesEditor = dynamic(() => import("./FavoriteGamesEditor"), { loading: () => <TabLoading /> });
+const CommentsInbox = dynamic(() => import("./CommentsInbox"), { loading: () => <TabLoading /> });
+const VisitStatsPanel = dynamic(() => import("./VisitStatsPanel"), { loading: () => <TabLoading /> });
+const LayoutEditor = dynamic(() => import("./LayoutEditor"), { loading: () => <TabLoading /> });
 const AuditLogPanel = dynamic(() => import("./AuditLogPanel").then((m) => m.AuditLogPanel), { loading: () => <TabLoading /> });
 
 type Props = {
@@ -43,6 +51,8 @@ type Props = {
   storageEnabled: boolean;
   badges: BadgeId[];
   nextNameChangeAt: string | null;
+  /** ISO de quando a próxima troca do nome de usuário fica liberada; null = pode trocar agora. */
+  nextUsernameChangeAt: string | null;
   welcome: {
     displayName: string;
     avatarUrl: string;
@@ -83,6 +93,10 @@ type Props = {
     iconName: string;
     isActive: boolean;
   }[];
+  /** Jogos (para todos) e recursos Premium (os dados chegam mesmo sem Premium, para a prévia bloqueada). */
+  favoriteGames: FavoriteGame[];
+  layout: ProfileLayout;
+  comments: { pending: InboxComment[]; approved: InboxComment[]; enabled: boolean };
 };
 
 /**
@@ -99,6 +113,7 @@ export function AdminWorkspace({
   storageEnabled,
   badges,
   nextNameChangeAt,
+  nextUsernameChangeAt,
   welcome,
   media,
   shuffleTracks,
@@ -107,6 +122,9 @@ export function AdminWorkspace({
   tracks,
   identity,
   socialLinks,
+  favoriteGames,
+  layout,
+  comments,
 }: Props) {
   const [active] = useAdminTab();
   const [lastActive, setLastActive] = useState<SectionId>(active);
@@ -146,6 +164,10 @@ export function AdminWorkspace({
             links={welcome.links}
             tracks={welcome.tracks}
           />
+          {/* Estatísticas: o básico para todos, os detalhes no Premium. */}
+          <div className="mt-6">
+            <VisitStatsPanel premium={premium} />
+          </div>
         </AdminTabPanel>
       )}
 
@@ -166,6 +188,7 @@ export function AdminWorkspace({
               cardSurface={cardSurface}
               presenceSurface={presenceSurface}
               tracks={tracks}
+              premium={premium}
             />
           </section>
         </AdminTabPanel>
@@ -178,6 +201,7 @@ export function AdminWorkspace({
             premium={premium}
             badges={badges}
             nextNameChangeAt={nextNameChangeAt}
+            nextUsernameChangeAt={nextUsernameChangeAt}
             profile={identity}
           />
         </AdminTabPanel>
@@ -186,6 +210,29 @@ export function AdminWorkspace({
       {mounted("redes") && (
         <AdminTabPanel id="redes">
           <SocialLinksEditor links={socialLinks} />
+        </AdminTabPanel>
+      )}
+
+      {mounted("jogos") && (
+        <AdminTabPanel id="jogos">
+          {/* Para todos: 2 jogos no plano grátis, 6 no Premium. */}
+          <FavoriteGamesEditor initial={favoriteGames} premium={premium} />
+        </AdminTabPanel>
+      )}
+
+      {mounted("comentarios") && (
+        <AdminTabPanel id="comentarios">
+          <PremiumGate premium={premium} feature="O mural de comentários">
+            <CommentsInbox username={username} pending={comments.pending} approved={comments.approved} enabled={comments.enabled} />
+          </PremiumGate>
+        </AdminTabPanel>
+      )}
+
+      {mounted("layout") && (
+        <AdminTabPanel id="layout">
+          <PremiumGate premium={premium} feature="O layout do perfil">
+            <LayoutEditor initial={layout} />
+          </PremiumGate>
         </AdminTabPanel>
       )}
 

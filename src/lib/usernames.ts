@@ -43,3 +43,14 @@ export function normalizeUsername(username: string): string {
 export function isReservedUsername(username: string): boolean {
   return RESERVED_USERNAMES.has(normalizeUsername(username));
 }
+
+/** Troca do nome de usuário pelo painel: uma a cada 30 dias (todas as contas, Premium inclusive). */
+export const USERNAME_CHANGE_COOLDOWN_DAYS = 30;
+const USERNAME_COOLDOWN_MS = USERNAME_CHANGE_COOLDOWN_DAYS * 24 * 60 * 60 * 1000;
+
+/** Quando a próxima troca do nome de usuário fica liberada; null = já pode trocar. */
+export function nextUsernameChangeAt(lastChangedAt: Date | null, now: Date = new Date()): Date | null {
+  if (!lastChangedAt) return null;
+  const next = new Date(lastChangedAt.getTime() + USERNAME_COOLDOWN_MS);
+  return next > now ? next : null;
+}

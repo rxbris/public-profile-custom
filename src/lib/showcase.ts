@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/db";
 import { notBannedWhere } from "@/lib/roles";
+import { isPremiumUser, premiumUserSelect } from "@/lib/premium";
 import { sanitizeBadges } from "@/lib/badges";
 import { DISPLAY_NAME_EFFECT_DEFAULT, DISPLAY_NAME_FONT_DEFAULT, isDisplayNameEffect, isDisplayNameFont } from "@/lib/display-name";
 import type { ShowcaseProfile } from "@/types";
@@ -31,7 +32,7 @@ async function fetchShowcaseProfiles(): Promise<ShowcaseProfile[]> {
     // Duplicatas antigas de caixa ("Admin"/"admin"): fica a mais antiga, igual à página pública.
     orderBy: { user: { createdAt: "asc" } },
     select: {
-      user: { select: { username: true } },
+      user: { select: { username: true, ...premiumUserSelect() } },
       displayName: true,
       displayNameFont: true,
       displayNameEffect: true,
@@ -72,7 +73,8 @@ async function fetchShowcaseProfiles(): Promise<ShowcaseProfile[]> {
       badges: sanitizeBadges(p.badges),
       bio: p.bio,
       avatarUrl: p.avatarUrl,
-      hasHaloEffect: p.hasHaloEffect,
+      // Auréola só com Premium, igual à página do perfil.
+      hasHaloEffect: isPremiumUser(p.user) && p.hasHaloEffect,
       backgroundType: p.backgroundType,
       backgroundUrl: p.backgroundUrl,
       viewsCount: p.viewsCount,
@@ -95,7 +97,7 @@ async function fetchShowcaseProfiles(): Promise<ShowcaseProfile[]> {
  * Em cache por 5 min. Salvar qualquer perfil no painel invalida "landing-example" (ver
  * revalidateProfilePages), então a carta de quem mudou algo se atualiza na hora.
  */
-export const getShowcaseProfiles = unstable_cache(fetchShowcaseProfiles, ["landing-showcase"], {
+export const getShowcaseProfiles = unstable_cache(fetchShowcaseProfiles, ["landing-showcase-v2"], {
   revalidate: 300,
   tags: ["landing-example", "profiles"],
 });

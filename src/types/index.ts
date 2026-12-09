@@ -4,6 +4,9 @@ import type { BadgeId } from "@/lib/badges";
 import type { DisplayNameEffect, DisplayNameFont } from "@/lib/display-name";
 import type { Role } from "@/lib/roles";
 import type { PremiumSource } from "@/lib/premium";
+import type { ProfileLayout } from "@/lib/profile-layout";
+import type { FavoriteGame } from "@/lib/games";
+import type { PublicComment } from "@/lib/comments";
 export const SOCIAL_PLATFORMS = [
   "x",
   "steam",
@@ -59,7 +62,15 @@ export type AdminTrack = {
   coverUrl: string | null;
 };
 
-export const MAX_TRACKS = 5;
+/** Músicas no player: até 6 no Premium. */
+export const MAX_TRACKS = 6;
+/** Músicas no player sem Premium. */
+export const FREE_TRACKS = 2;
+
+/** Quantas músicas o player aceita para este plano. Quem perde o Premium mantém as faixas, mas só as primeiras tocam. */
+export function tracksLimit(premium: boolean): number {
+  return premium ? MAX_TRACKS : FREE_TRACKS;
+}
 
 /** Dados do perfil seguros para enviar ao cliente (sem userId ou campos internos). */
 export type PublicProfile = {
@@ -93,6 +104,16 @@ export type PublicProfile = {
   cardSurface: CardSurface;
   /** Caixa do Discord dentro do card: opacidade, desfoque e cores. */
   presenceSurface: PresenceSurface;
+  /** Dono é Premium agora: sem isso, jogos, mural e layout próprio não aparecem (os dados ficam guardados). */
+  premium: boolean;
+  /** Arrumação dos blocos (a padrão quando o dono não é Premium). */
+  layout: ProfileLayout;
+  /** Jogos favoritos: até 2 sem Premium, até 6 com (já cortados ao limite do plano). */
+  favoriteGames: FavoriteGame[];
+  /** Mural de comentários aberto (Premium + ligado pelo dono). */
+  commentsOpen: boolean;
+  /** Comentários aprovados, mais recentes primeiro (vazio quando o mural não aparece). */
+  comments: PublicComment[];
 };
 
 /** Carta do carrossel da página inicial: um recorte público do perfil. */

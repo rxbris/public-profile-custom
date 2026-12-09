@@ -107,7 +107,7 @@ function SectionHeader({
   action?: ReactNode;
 }) {
   return (
-    <div className="reveal mb-10 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+    <div className="mb-10 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
       <div className="max-w-4xl">
         <Eyebrow>{eyebrow}</Eyebrow>
         <h2
@@ -153,7 +153,7 @@ function Highlight({
   preview: ReactNode;
 }) {
   return (
-    <article className={`${card} reveal group flex flex-col overflow-hidden p-2 transition hover:border-amber-300/25`}>
+    <article className={`${card} group flex flex-col overflow-hidden p-2 transition hover:border-amber-300/25`}>
       <GlowBorder delay={delay} />
       {/* Ilustração estática (sem dados reais): só mostra o jeito que aparece no perfil */}
       <div
@@ -362,7 +362,7 @@ export default async function LandingPage() {
             />
             <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {FEATURES.map((f, i) => (
-                <li key={f.title} className={`${card} reveal group p-6 transition hover:border-amber-300/25 hover:bg-[#141414]`}>
+                <li key={f.title} className={`${card} group p-6 transition hover:border-amber-300/25 hover:bg-[#141414]`}>
                   <GlowBorder delay={i * 1.3} duration={8} />
                   <span className="mb-5 flex size-10 items-center justify-center rounded-xl border border-amber-300/20 bg-amber-300/10 text-amber-300 transition duration-300 group-hover:scale-110 group-hover:-rotate-6">
                     {f.icon}
@@ -383,7 +383,7 @@ export default async function LandingPage() {
               muted="em três passos."
               text="Sem código e sem instalar nada."
             />
-            <div className={`${card} reveal`}>
+            <div className={card}>
             <GlowBorder duration={10} />
             <ol className="grid grid-cols-1 divide-y divide-white/[0.07] md:grid-cols-3 md:divide-x md:divide-y-0">
               {STEPS.map((s, i) => (
@@ -407,7 +407,7 @@ export default async function LandingPage() {
 
           {/* Fechamento: chamada final para criar o perfil */}
           <section aria-labelledby="fechamento-titulo" className="py-12">
-            <div className="reveal relative flex flex-col items-center overflow-hidden rounded-[2rem] border border-white/10 bg-[#0d0d0d] px-5 py-20 text-center sm:py-24">
+            <div className="relative flex flex-col items-center overflow-hidden rounded-[2rem] border border-white/10 bg-[#0d0d0d] px-5 py-20 text-center sm:py-24">
               <GlowBorder duration={10} delay={2} />
               <div
                 aria-hidden
@@ -446,7 +446,7 @@ export default async function LandingPage() {
               muted="feito com carinho."
               text={`Quem está por trás do ${BRAND_NAME}.`}
             />
-            <AboutCreator className="reveal relative max-w-none" />
+            <AboutCreator className="relative max-w-none" />
           </section>
         </main>
 

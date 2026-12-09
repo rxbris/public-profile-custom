@@ -13,7 +13,6 @@ const FRAGMENT = `
 precision highp float;
 uniform vec2 uRes;
 uniform float uTime;
-uniform vec2 uOffset;   // deslocamento da fumaça (rolagem + mouse), em unidades de p
 uniform vec3 uMouse;    // xy = mouse em pixels do canvas, z = intensidade (0 quando fora/desligado)
 
 float hash(vec2 p) {
@@ -43,12 +42,12 @@ float fbm(vec2 p) {
 }
 
 void main() {
-  vec2 p = gl_FragCoord.xy / uRes.y * 1.4 + uOffset;
+  vec2 p = gl_FragCoord.xy / uRes.y * 1.4;
 
-  // Perto do mouse a fumaça é levemente "empurrada" para fora do cursor.
+  // Perto do mouse a fumaça é empurrada de leve para fora do cursor (área larga, efeito discreto).
   vec2 toMouse = (gl_FragCoord.xy - uMouse.xy) / uRes.y;
-  float near = exp(-dot(toMouse, toMouse) * 9.0) * uMouse.z;
-  p += toMouse * near * 0.35;
+  float near = exp(-dot(toMouse, toMouse) * 6.0) * uMouse.z;
+  p += toMouse * near * 0.18;
 
   float t = uTime * 0.035;
 
@@ -66,7 +65,7 @@ void main() {
   c = mix(c, copper, smoothstep(0.35, 0.75, f * f * 1.6 + r.x * 0.3));
   c += glow * pow(smoothstep(0.6, 0.95, f + length(q) * 0.15), 3.0) * 0.45;
   // Brilho suave de cobre seguindo o cursor.
-  c += copper * near * 0.22 * (0.4 + f);
+  c += copper * near * 0.14 * (0.4 + f);
 
   gl_FragColor = vec4(c, 1.0);
 }
@@ -78,15 +77,11 @@ const RENDER_SCALE_MOBILE = 0.25;
 const FRAME_INTERVAL_DESKTOP = 1000 / 30;
 const FRAME_INTERVAL_MOBILE = 1000 / 24;
 
-// Quanto a fumaça anda a cada tela rolada (parallax: menos que o conteúdo).
-const SCROLL_FACTOR = 0.45;
-// Deslocamento máximo causado pela posição do mouse (centro da tela = 0).
-const MOUSE_FACTOR = 0.12;
-// Suavização por quadro (0..1): quanto maior, mais rápido segue o alvo.
-const EASE = 0.06;
+// Suavização por quadro (0..1): quanto menor, mais devagar e macio o brilho segue o cursor.
+const EASE = 0.035;
 
 type Props = {
-  /** Faz a fumaça reagir à rolagem e ao mouse (usado na página inicial). */
+  /** Brilho suave da fumaça seguindo o cursor (usado na página inicial). A fumaça não reage à rolagem. */
   interactive?: boolean;
 };
 
@@ -154,41 +149,27 @@ export function HeroBackground({ interactive = false }: Props) {
 
       const uRes = gl.getUniformLocation(program, "uRes");
       const uTime = gl.getUniformLocation(program, "uTime");
-      const uOffset = gl.getUniformLocation(program, "uOffset");
       const uMouse = gl.getUniformLocation(program, "uMouse");
 
       // Estado da interação: alvo (definido pelos eventos) e valor atual (suavizado no loop).
       const live = interactive && !staticOnly;
-      const target = { x: 0, y: 0, mx: 0.5, my: 0.5, glow: 0 };
+      const target = { mx: 0.5, my: 0.5, glow: 0 };
       const current = { ...target };
       let lastFrame = performance.now();
-      let mouseY = 0; // parte vertical do deslocamento vinda do mouse (soma com a da rolagem)
       // Retângulo do canvas guardado no ResizeObserver: evita getBoundingClientRect() em todo quadro.
       let cachedRect = { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
 
-      const onScroll = () => {
-        target.y = -(window.scrollY / window.innerHeight) * SCROLL_FACTOR;
-      };
       const onPointerMove = (e: PointerEvent) => {
         if (e.pointerType === "touch") return;
-        const nx = e.clientX / window.innerWidth; // 0..1
-        const ny = e.clientY / window.innerHeight;
-        target.x = (nx - 0.5) * MOUSE_FACTOR;
-        target.mx = nx;
-        target.my = ny;
+        target.mx = e.clientX / window.innerWidth; // 0..1
+        target.my = e.clientY / window.innerHeight;
         target.glow = 1;
-        mouseY = (0.5 - ny) * MOUSE_FACTOR;
       };
       const onPointerLeave = () => {
         target.glow = 0;
-        target.x = 0;
-        mouseY = 0;
       };
 
       if (live) {
-        onScroll();
-        current.y = target.y; // começa já na posição certa se a página abrir rolada
-        window.addEventListener("scroll", onScroll, { passive: true });
         window.addEventListener("pointermove", onPointerMove, { passive: true });
         document.documentElement.addEventListener("pointerleave", onPointerLeave);
       }
@@ -204,19 +185,14 @@ export function HeroBackground({ interactive = false }: Props) {
           const dt = Math.min(0.25, (now - lastFrame) / 1000);
           lastFrame = now;
           const k = 1 - Math.pow(1 - EASE, dt * 60);
-          const km = 1 - Math.pow(1 - EASE * 1.5, dt * 60);
-          current.x += (target.x - current.x) * k;
-          current.y += (target.y + mouseY - current.y) * k;
-          current.mx += (target.mx - current.mx) * km;
-          current.my += (target.my - current.my) * km;
+          current.mx += (target.mx - current.mx) * k;
+          current.my += (target.my - current.my) * k;
           current.glow += (target.glow - current.glow) * k;
           // Converte a posição do mouse (viewport) para pixels do canvas usando o rect em cache.
           const px = ((current.mx * window.innerWidth - cachedRect.left) / cachedRect.width) * canvas.width;
           const py = (1 - (current.my * window.innerHeight - cachedRect.top) / cachedRect.height) * canvas.height;
-          gl.uniform2f(uOffset, current.x, current.y);
           gl.uniform3f(uMouse, px, py, current.glow);
         } else {
-          gl.uniform2f(uOffset, 0, 0);
           gl.uniform3f(uMouse, 0, 0, 0);
         }
         gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -272,7 +248,6 @@ export function HeroBackground({ interactive = false }: Props) {
         frame = 0;
         observer.disconnect();
         document.removeEventListener("visibilitychange", onVisibilityChange);
-        window.removeEventListener("scroll", onScroll);
         window.removeEventListener("pointermove", onPointerMove);
         document.documentElement.removeEventListener("pointerleave", onPointerLeave);
         // Libera só os recursos; nunca chamar loseContext(): no modo dev o React monta o

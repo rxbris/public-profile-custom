@@ -1,14 +1,15 @@
 "use client";
 
-import { useEffect, useState, useTransition, type FormEvent } from "react";
+import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { AtSign, CalendarClock, Eye } from "lucide-react";
 import { updateProfile } from "@/actions/admin";
 import { Switch } from "@/components/admin/AdminControls";
 import { cn, formatNumber } from "@/lib/utils";
 import { cardClass, inputBase, inputErr, inputOk, panelClass, type Notice } from "./ui";
-import { SaveBar } from "./CardAppearance";
+import { SaveBar, useSaveBarEffects } from "./CardAppearance";
 import { SectionHeading } from "./SectionHeading";
+import { ChangeUsernameDialog } from "./ChangeUsername";
 import { DisplayName } from "@/components/public/DisplayName";
 import type { BadgeId } from "@/lib/badges";
 import {
@@ -52,6 +53,7 @@ export default function ProfileEditor({
   premium,
   badges,
   nextNameChangeAt,
+  nextUsernameChangeAt,
 }: {
   profile: ProfileFields;
   /** @usuário da conta: login, endereço /<usuário> e título da aba. Não muda com o nome de exibição. */
@@ -61,6 +63,8 @@ export default function ProfileEditor({
   badges: BadgeId[];
   /** ISO de quando a próxima troca do nome fica liberada (Membros); null = pode trocar agora. */
   nextNameChangeAt: string | null;
+  /** ISO de quando a próxima troca do nome de usuário fica liberada; null = pode trocar agora. */
+  nextUsernameChangeAt: string | null;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -74,6 +78,7 @@ export default function ProfileEditor({
   }
   const [errors, setErrors] = useState<Record<string, string[]>>({});
   const [notice, setNotice] = useState<Notice>(null);
+  const [usernameOpen, setUsernameOpen] = useState(false);
 
   const set = <K extends keyof ProfileFields>(key: K, value: ProfileFields[K]) => {
     if (notice) setNotice(null);
@@ -82,18 +87,7 @@ export default function ProfileEditor({
   // Mesma barra flutuante da aba Mídia: aparece com qualquer mudança e salva tudo de uma vez.
   const dirty = !sameFields(form, base);
 
-  // A mensagem "salvo" some sozinha; sair da página com edições pendentes pede confirmação.
-  useEffect(() => {
-    if (notice?.kind !== "ok") return;
-    const t = setTimeout(() => setNotice(null), 2200);
-    return () => clearTimeout(t);
-  }, [notice]);
-  useEffect(() => {
-    if (!dirty) return;
-    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [dirty]);
+  useSaveBarEffects(dirty, notice, setNotice);
 
   const discard = () => {
     setForm({ ...base, viewsCount: form.viewsCount });
@@ -172,7 +166,15 @@ export default function ProfileEditor({
             <span>
               O nome de exibição é só o que aparece no card. Seu nome de usuário continua{" "}
               <strong className="font-medium text-neutral-200">@{username}</strong>: é ele que você usa para entrar, que
-              fica no seu link e no título da aba do navegador.
+              fica no seu link e no título da aba do navegador.{" "}
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                onClick={() => setUsernameOpen(true)}
+                className="font-medium text-amber-200 underline-offset-2 hover:underline"
+              >
+                Trocar nome de usuário
+              </button>
             </span>
           </p>
           <p className="flex gap-2">
@@ -355,6 +357,9 @@ export default function ProfileEditor({
         onDiscard={discard}
       />
       </section>
+      <ChangeUsernameDialog open={usernameOpen} onClose={() => setUsernameOpen(false)} username={username}
+        nextChangeAt={nextUsernameChangeAt}
+      />
     </>
   );
 }

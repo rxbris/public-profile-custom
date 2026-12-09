@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useTransition, type FormEvent, type ReactNode } from "react";
-import { ArrowLeft, Loader2, MailCheck } from "lucide-react";
+import { useCallback, useEffect, useId, useRef, useState, useTransition, type FormEvent, type ReactNode, type Ref } from "react";
+import { ArrowLeft, Eye, EyeOff, Loader2, MailCheck } from "lucide-react";
 import {
   forgotPasswordAction,
   loginAction,
@@ -211,8 +211,11 @@ export function LoginForm({
           )}
 
           {mode === "login" && (
-            <form
-              method="post"
+            <LoginFields
+              pending={pending}
+              feedback={feedback}
+              setFeedback={setFeedback}
+              onForgot={() => go("forgot")}
               onSubmit={submit(
                 loginAction,
                 (d) => ({ identifier: String(d.get("identifier") ?? ""), password: String(d.get("password") ?? "") }),
@@ -223,48 +226,15 @@ export function LoginForm({
                   }
                 },
               )}
-              noValidate
-              className="space-y-5"
-            >
-              <label className="block">
-                <span className="mb-2 block text-sm text-neutral-300">Usuário ou e-mail</span>
-                <input
-                  name="identifier"
-                  autoComplete="username"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  maxLength={254}
-                  placeholder="Seu E-mail ou Username"
-                  className={inputClass}
-                />
-              </label>
-              <div>
-                <div className="mb-2 flex items-center justify-between">
-                  <label htmlFor="password" className="text-sm text-neutral-300">
-                    Senha
-                  </label>
-                  <button type="button" onClick={() => go("forgot")} className="text-sm text-neutral-400 transition hover:text-white">
-                    Esqueci minha senha
-                  </button>
-                </div>
-                <input
-                  id="password"
-                  name="password"
-                  type="password"
-                  autoComplete="current-password"
-                  maxLength={128}
-                  placeholder="Sua senha"
-                  className={inputClass}
-                />
-              </div>
-              <FeedbackLine feedback={feedback} />
-              <SubmitButton pending={pending} label="Entrar" pendingLabel="Entrando…" />
-            </form>
+            />
           )}
 
           {mode === "signup" && (
-            <form
-              method="post"
+            <SignupFields
+              pending={pending}
+              feedback={feedback}
+              setFeedback={setFeedback}
+              initialUsername={initialUsername}
               onSubmit={submit(
                 signupAction,
                 (d) => ({
@@ -280,43 +250,7 @@ export function LoginForm({
                   }
                 },
               )}
-              noValidate
-              className="space-y-4"
-            >
-              <UsernameField inputClass={inputClass} error={feedback.fields?.username?.[0]} initialValue={initialUsername} />
-              <label className="block">
-                <span className="mb-2 block text-sm text-neutral-300">E-mail</span>
-                <input
-                  name="email"
-                  type="email"
-                  autoComplete="email"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  maxLength={254}
-                  placeholder="Seu E-mail"
-                  aria-invalid={!!feedback.fields?.email}
-                  className={cn(inputClass, feedback.fields?.email && "border-red-400/60")}
-                />
-                {feedback.fields?.email && <span className="mt-1.5 block text-xs text-red-300">{feedback.fields.email[0]}</span>}
-              </label>
-              <PasswordInput
-                name="password"
-                label="Senha"
-                autoComplete="new-password"
-                placeholder="Sua senha"
-                error={feedback.fields?.password?.[0]}
-              />
-              <PasswordInput
-                name="confirmPassword"
-                label="Confirmar senha"
-                autoComplete="new-password"
-                placeholder="Confirme sua senha"
-                error={feedback.fields?.confirmPassword?.[0]}
-              />
-              <FeedbackLine feedback={feedback} />
-              <SubmitButton pending={pending} label="Continuar" pendingLabel="Enviando código…" />
-              <SignupTermsNote />
-            </form>
+            />
           )}
 
           {mode === "forgot" && (
@@ -414,33 +348,285 @@ function CodeFooter({
   );
 }
 
+type FieldsProps = {
+  pending: boolean;
+  feedback: Feedback;
+  setFeedback: (f: Feedback) => void;
+  onSubmit: (e: FormEvent<HTMLFormElement>) => void;
+};
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Pausa na digitação depois da qual o próximo campo aparece sozinho. */
+const REVEAL_DELAY_MS = 600;
+
+/**
+ * Próximo campo do formulário em etapas. Ele aparece sozinho (pausa na digitação ou ao sair do campo)
+ * sem tirar o foco de quem ainda digita; Enter ou "Continuar" abrem e já levam o cursor até ele.
+ */
+function useStepReveal(focusField: (step: number) => void) {
+  const [stage, setStage] = useState(0);
+  const pendingFocus = useRef<number | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    if (pendingFocus.current !== null && stage >= pendingFocus.current) {
+      focusField(pendingFocus.current);
+      pendingFocus.current = null;
+    }
+  }, [stage, focusField]);
+
+  const open = useCallback((step: number) => setStage((s) => Math.max(s, step)), []);
+  const openSoon = useCallback(
+    (step: number, ready: boolean) => {
+      clearTimeout(timer.current);
+      if (ready) timer.current = setTimeout(() => open(step), REVEAL_DELAY_MS);
+    },
+    [open],
+  );
+  const goTo = (step: number) => {
+    clearTimeout(timer.current);
+    if (stage >= step) return focusField(step);
+    pendingFocus.current = step;
+    open(step);
+  };
+  return { stage, open, openSoon, goTo };
+}
+
+/** Entrar em etapas: primeiro só o usuário/e-mail; depois aparece a senha. */
+function LoginFields({ pending, feedback, setFeedback, onSubmit, onForgot }: FieldsProps & { onForgot: () => void }) {
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const focusPassword = useCallback(() => passwordRef.current?.focus(), []);
+  const { stage, open, openSoon, goTo } = useStepReveal(focusPassword);
+  const showPassword = stage >= 1;
+
+  const handle = (e: FormEvent<HTMLFormElement>) => {
+    const data = new FormData(e.currentTarget);
+    const onPassword = document.activeElement === passwordRef.current;
+    if (showPassword && (data.get("password") || onPassword)) return onSubmit(e);
+    e.preventDefault();
+    if (!String(data.get("identifier") ?? "").trim()) {
+      setFeedback({ error: "Digite seu usuário ou e-mail." });
+      return;
+    }
+    setFeedback({});
+    goTo(1);
+  };
+
+  return (
+    <form method="post" onSubmit={handle} noValidate>
+      <label className="block">
+        <span className="mb-2 block text-sm text-neutral-300">Usuário ou e-mail</span>
+        <input
+          name="identifier"
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
+          maxLength={254}
+          placeholder="Seu E-mail ou Username"
+          autoFocus
+          onChange={(e) => openSoon(1, !!e.target.value.trim())}
+          onBlur={(e) => e.target.value.trim() && open(1)}
+          className={inputClass}
+        />
+      </label>
+      <Reveal open={showPassword}>
+        <PasswordInput
+          name="password"
+          label="Senha"
+          autoComplete="current-password"
+          placeholder="Sua senha"
+          inputRef={passwordRef}
+          // Gerenciador de senhas preencheu a senha: mostra o campo já preenchido.
+          onFilled={() => open(1)}
+          aside={
+            <button type="button" onClick={onForgot} className="text-sm text-neutral-400 transition hover:text-white">
+              Esqueci minha senha
+            </button>
+          }
+        />
+      </Reveal>
+      <div className="mt-5 space-y-5">
+        <FeedbackLine feedback={feedback} />
+        <SubmitButton pending={pending} label={showPassword ? "Entrar" : "Continuar"} pendingLabel="Entrando…" />
+      </div>
+    </form>
+  );
+}
+
+/** Criar conta em etapas: nome de usuário, depois e-mail, depois senha e confirmação juntas. */
+function SignupFields({ pending, feedback, setFeedback, onSubmit, initialUsername }: FieldsProps & { initialUsername?: string }) {
+  const emailRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const focusField = useCallback((step: number) => (step === 1 ? emailRef : passwordRef).current?.focus(), []);
+  const { stage, open, openSoon, goTo } = useStepReveal(focusField);
+  // O e-mail aparece sozinho assim que a checagem ao vivo confirma que o nome está livre.
+  const onUsernameAvailable = useCallback(() => open(1), [open]);
+
+  const handle = (e: FormEvent<HTMLFormElement>) => {
+    const form = e.currentTarget;
+    const data = new FormData(form);
+    const active = document.activeElement;
+    const username = form.elements.namedItem("username") as HTMLInputElement | null;
+    const email = String(data.get("email") ?? "").trim();
+
+    if (stage >= 2 && (data.get("password") || active === passwordRef.current)) return onSubmit(e);
+    e.preventDefault();
+    if (!String(data.get("username") ?? "").trim()) {
+      setFeedback({ error: "Escolha um nome de usuário." });
+      return;
+    }
+    // A checagem ao vivo já disse que o nome não serve: não avança.
+    if (username?.getAttribute("aria-invalid") === "true") {
+      setFeedback({ error: "Escolha um nome de usuário disponível." });
+      return;
+    }
+    if (!EMAIL_RE.test(email)) {
+      // Só reclama do e-mail quando a pessoa está nele; vindo do nome, apenas leva até o campo.
+      if (stage >= 1 && email && active === emailRef.current) setFeedback({ error: "Digite um e-mail válido." });
+      else {
+        setFeedback({});
+        goTo(1);
+      }
+      return;
+    }
+    setFeedback({});
+    goTo(2);
+  };
+
+  return (
+    <form method="post" onSubmit={handle} noValidate>
+      <UsernameField
+        inputClass={inputClass}
+        error={feedback.fields?.username?.[0]}
+        initialValue={initialUsername}
+        onAvailable={onUsernameAvailable}
+      />
+      <Reveal open={stage >= 1} gap="pt-4">
+        <label className="block">
+          <span className="mb-2 block text-sm text-neutral-300">E-mail</span>
+          <input
+            ref={emailRef}
+            name="email"
+            type="email"
+            autoComplete="email"
+            autoCapitalize="none"
+            spellCheck={false}
+            maxLength={254}
+            placeholder="Seu E-mail"
+            onChange={(e) => openSoon(2, EMAIL_RE.test(e.target.value.trim()))}
+            onBlur={(e) => EMAIL_RE.test(e.target.value.trim()) && open(2)}
+            aria-invalid={!!feedback.fields?.email}
+            className={cn(inputClass, feedback.fields?.email && "border-red-400/60")}
+          />
+          {feedback.fields?.email && <span className="mt-1.5 block text-xs text-red-300">{feedback.fields.email[0]}</span>}
+        </label>
+      </Reveal>
+      <Reveal open={stage >= 2} gap="pt-4">
+        <div className="space-y-4">
+          <PasswordInput
+            name="password"
+            label="Senha"
+            autoComplete="new-password"
+            placeholder="Sua senha"
+            inputRef={passwordRef}
+            error={feedback.fields?.password?.[0]}
+          />
+          <PasswordInput
+            name="confirmPassword"
+            label="Confirmar senha"
+            autoComplete="new-password"
+            placeholder="Confirme sua senha"
+            error={feedback.fields?.confirmPassword?.[0]}
+          />
+        </div>
+      </Reveal>
+      <div className="mt-4 space-y-4">
+        <FeedbackLine feedback={feedback} />
+        <SubmitButton pending={pending} label="Continuar" pendingLabel="Enviando código…" />
+        <SignupTermsNote />
+      </div>
+    </form>
+  );
+}
+
+/** Abre um trecho do formulário com animação. Fechado, fica fora do foco e do leitor de tela (inert). */
+function Reveal({ open, gap = "pt-5", children }: { open: boolean; gap?: string; children: ReactNode }) {
+  return (
+    <div
+      inert={!open}
+      className={cn(
+        "grid transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none",
+        open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+      )}
+    >
+      {/* -m-1 p-1: não corta o anel de foco dos campos. */}
+      <div className="-m-1 min-h-0 overflow-hidden p-1">
+        <div className={gap}>{children}</div>
+      </div>
+    </div>
+  );
+}
+
 function PasswordInput({
   name,
   label,
   autoComplete,
   placeholder,
   error,
+  aside,
+  inputRef,
+  onFilled,
 }: {
   name: string;
   label: string;
   autoComplete: string;
   placeholder?: string;
   error?: string;
+  /** Algo ao lado do rótulo (ex.: "Esqueci minha senha"). */
+  aside?: ReactNode;
+  inputRef?: Ref<HTMLInputElement>;
+  onFilled?: () => void;
 }) {
+  const id = useId();
+  const [visible, setVisible] = useState(false);
   return (
-    <label className="block">
-      <span className="mb-2 block text-sm text-neutral-300">{label}</span>
-      <input
-        name={name}
-        type="password"
-        autoComplete={autoComplete}
-        maxLength={128}
-        placeholder={placeholder}
-        aria-invalid={!!error}
-        className={cn(inputClass, error && "border-red-400/60")}
-      />
+    <div>
+      <div className="mb-2 flex items-center justify-between">
+        <label htmlFor={id} className="text-sm text-neutral-300">
+          {label}
+        </label>
+        {aside}
+      </div>
+      <div className="relative">
+        <input
+          ref={inputRef}
+          id={id}
+          name={name}
+          type={visible ? "text" : "password"}
+          autoComplete={autoComplete}
+          autoCapitalize="none"
+          spellCheck={false}
+          maxLength={128}
+          placeholder={placeholder}
+          aria-invalid={!!error}
+          onChange={onFilled ? (e) => e.target.value && onFilled() : undefined}
+          className={cn(inputClass, "pr-12", error && "border-red-400/60")}
+        />
+        <button
+          type="button"
+          onClick={() => setVisible((v) => !v)}
+          aria-label={visible ? "Ocultar senha" : "Mostrar senha"}
+          aria-pressed={visible}
+          title={visible ? "Ocultar senha" : "Mostrar senha"}
+          className="absolute inset-y-0 right-1 my-auto flex size-10 items-center justify-center rounded-lg text-neutral-400 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30"
+        >
+          {visible ? <EyeOff className="size-[18px]" aria-hidden /> : <Eye className="size-[18px]" aria-hidden />}
+        </button>
+      </div>
       {error && <span className="mt-1.5 block text-xs text-red-300">{error}</span>}
-    </label>
+    </div>
   );
 }
 

@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   FolderPen,
+  Gem,
   WandSparkles,
   ImageUp,
   Info,
@@ -23,7 +24,8 @@ import { cn, formatTime } from "@/lib/utils";
 import { CURSOR_DISPLAY_PX, CustomCursor } from "@/components/public/CustomCursor";
 import { NoticeLine, Switch } from "./AdminControls";
 import { inputClass, type Notice } from "./ui";
-import { AppearanceEditors } from "./CardAppearance";
+import { useAdminTab } from "./AdminTabs";
+import { AppearanceEditors, useLeaveGuard } from "./CardAppearance";
 import { BackgroundEffect } from "@/components/public/BackgroundEffect";
 import {
   BACKGROUND_EFFECTS,
@@ -31,7 +33,7 @@ import {
   type BackgroundEffect as BackgroundEffectId,
 } from "@/lib/background-effects";
 import type { CardSurface, PresenceSurface } from "@/lib/card-surface";
-import { MAX_TRACKS, type ActionResult, type AdminTrack, type BackgroundKind, type UploadKind } from "@/types";
+import { FREE_TRACKS, MAX_TRACKS, tracksLimit, type ActionResult, type AdminTrack, type BackgroundKind, type UploadKind } from "@/types";
 
 type Media = {
   backgroundType: BackgroundKind;
@@ -297,6 +299,7 @@ export default function MediaManager({
   cardSurface,
   presenceSurface,
   storageEnabled,
+  premium,
 }: {
   media: Media;
   tracks: AdminTrack[];
@@ -304,7 +307,10 @@ export default function MediaManager({
   cardSurface: CardSurface;
   presenceSurface: PresenceSurface;
   storageEnabled: boolean;
+  /** Premium da própria conta: até 6 músicas (2 sem) e a auréola. */
+  premium: boolean;
 }) {
+  const [, selectTab] = useAdminTab();
   // Rascunho da aba: nada aqui vai para o perfil até "Salvar" na barra flutuante (com o card e o Discord).
   const [draft, setDraft] = useState<MediaDraft>({});
   // Todo arquivo preparado nesta edição. Ao salvar ou redefinir, os que não ficaram no perfil saem do
@@ -497,15 +503,28 @@ export default function MediaManager({
           title="Avatar do perfil"
           hint="WebP/PNG/JPG/GIF até 20 MB"
           aside={
-            <label className="flex cursor-pointer items-center gap-2 text-[11px] text-neutral-400">
-              Auréola
-              <Switch
-                checked={view.hasHaloEffect}
-                onChange={(value) => setDraft((d) => ({ ...d, hasHaloEffect: value }))}
-                label="Auréola dourada"
-                size="sm"
-              />
-            </label>
+            premium ? (
+              <label className="flex cursor-pointer items-center gap-2 text-[11px] text-neutral-400">
+                Auréola
+                <Switch
+                  checked={view.hasHaloEffect}
+                  onChange={(value) => setDraft((d) => ({ ...d, hasHaloEffect: value }))}
+                  label="Auréola dourada"
+                  size="sm"
+                />
+              </label>
+            ) : (
+              // Auréola é do Premium: sem ele, o atalho leva aos planos (a escolha salva fica guardada).
+              <button
+                type="button"
+                onClick={() => selectTab("premium")}
+                title="A auréola dourada é um recurso Premium"
+                className="flex items-center gap-1.5 text-[11px] text-neutral-500 transition hover:text-amber-200"
+              >
+                <Gem className="size-3 text-amber-300" aria-hidden />
+                Auréola · Premium
+              </button>
+            )
           }
         >
           {view.avatarUrl && (
@@ -578,6 +597,7 @@ export default function MediaManager({
           editor={audioEditor}
           storageEnabled={storageEnabled}
           uploader={uploader}
+          limit={tracksLimit(premium)}
         />
       )}
     </div>
@@ -930,11 +950,14 @@ function AudioManagerDialog({
   editor,
   storageEnabled,
   uploader,
+  limit,
 }: {
   onClose: () => void;
   editor: AudioEditor;
   storageEnabled: boolean;
   uploader: Uploader;
+  /** Máximo de músicas do plano (2 sem Premium, 6 com). */
+  limit: number;
 }) {
   const { tracks } = editor;
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -946,12 +969,7 @@ function AudioManagerDialog({
   const uploadingNew = adding !== undefined;
 
   // Fechar a aba no meio do envio perderia o arquivo: o navegador pede confirmação.
-  useEffect(() => {
-    if (!uploadingNew) return;
-    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [uploadingNew]);
+  useLeaveGuard(uploadingNew);
 
   /** Durante o envio de um novo áudio o pop-up não fecha (Esc, clique fora ou botão X). */
   const requestClose = () => {
@@ -965,7 +983,7 @@ function AudioManagerDialog({
   }, []);
 
   const selected = tracks.find((t) => t.key === selectedKey) ?? tracks.find((t) => t.audioUrl) ?? null;
-  const full = tracks.length >= MAX_TRACKS;
+  const full = tracks.length >= limit;
 
   /** Adicionar áudio = escolher o arquivo; ele é enviado (preparado) e entra na lista com o nome do arquivo. */
   const addFromFile = async (file: File) => {
@@ -1041,8 +1059,14 @@ function AudioManagerDialog({
 
           <section className="space-y-2.5">
             <h3 className="text-sm font-medium text-neutral-200">
-              Áudios ({tracks.length}/{MAX_TRACKS})
+              Áudios ({tracks.length}/{limit})
             </h3>
+            {limit < MAX_TRACKS && (
+              <p className="text-xs text-amber-200/80">
+                No plano grátis o player tem até {FREE_TRACKS} músicas. Com o Premium, até {MAX_TRACKS}.
+                {tracks.length > limit && ` Só as ${limit} primeiras tocam no perfil: remova as outras para salvar.`}
+              </p>
+            )}
 
             {tracks.length === 0 && (
               <p className="rounded-2xl border border-dashed border-white/10 py-6 text-center text-xs text-neutral-500">
@@ -1105,7 +1129,7 @@ function AudioManagerDialog({
             )}
             <span className="relative flex items-center gap-2">
               {uploadingNew ? <Loader2 className="size-4 animate-spin" /> : <Music className="size-4" />}
-              {uploadingNew ? `Enviando… ${adding}%` : full ? `Limite de ${MAX_TRACKS} áudios` : "Adicionar áudio"}
+              {uploadingNew ? `Enviando… ${adding}%` : full ? `Limite de ${limit} áudios` : "Adicionar áudio"}
             </span>
           </button>
           <p className="-mt-2 text-center text-[11px] text-neutral-500">MP3/OGG/M4A até 10 MB por áudio</p>

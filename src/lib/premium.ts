@@ -37,6 +37,19 @@ export function isPremium(role: Role, hasActiveGrant: boolean): boolean {
   return role === "ULTRA" || role === "MODERATOR" || hasActiveGrant;
 }
 
+/**
+ * Campos do User que dizem se ele é Premium (para usar dentro de um select do Prisma). Uma concessão
+ * ativa basta: take 1. Usado onde o Premium de OUTRA conta importa (ex.: o dono de um perfil público).
+ */
+export function premiumUserSelect(now: Date = new Date()) {
+  return { role: true, premiumGrants: { where: activeGrantWhere(now), select: { id: true }, take: 1 } } as const;
+}
+
+/** Lê o resultado de premiumUserSelect. */
+export function isPremiumUser(user: { role: Role; premiumGrants: unknown[] }): boolean {
+  return isPremium(user.role, user.premiumGrants.length > 0);
+}
+
 /** Prazos oferecidos ao dar Premium manual. null = sem prazo. */
 export const MANUAL_PREMIUM_DURATIONS = {
   "7d": 7 * 24 * 60 * 60 * 1000,

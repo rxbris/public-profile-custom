@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { safeEqual } from "@/lib/secret";
 import { syncDiscordLastOnline } from "@/lib/discord-presence";
 import { notBannedWhere } from "@/lib/roles";
+import { pruneOldStats } from "@/lib/visit-stats";
 
 /**
  * Checagem periódica do "visto por último" de todos os perfis com Discord ligado, para o "Offline há X"
@@ -33,6 +34,9 @@ export async function GET(request: NextRequest) {
     );
     online += results.filter(Boolean).length;
   }
+
+  // Aproveita a passada: estatísticas de visitas com mais de 90 dias saem do banco.
+  await pruneOldStats();
 
   return NextResponse.json({ checked: profiles.length, online }, { headers: { "Cache-Control": "no-store" } });
 }

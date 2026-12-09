@@ -47,7 +47,7 @@ export function Footer() {
     <footer id="contato" aria-labelledby="contato-titulo" className="mt-12 scroll-mt-24">
       {/* Fale comigo */}
       <div className="mx-auto max-w-7xl px-4 pb-16 sm:px-6">
-        <div className="reveal mb-8 max-w-2xl">
+        <div className="mb-8 max-w-2xl">
           <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs text-neutral-300">
             <Mail className="size-3.5 text-amber-300" aria-hidden />
             Contato
@@ -65,7 +65,7 @@ export function Footer() {
 
         <ul className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-4">
           {CONTACTS.map((c, i) => (
-            <li key={c.title} className="reveal">
+            <li key={c.title}>
               <a
                 href={c.href}
                 className="group relative flex h-full items-center gap-4 rounded-2xl border border-white/[0.07] bg-[#111111] p-5 transition hover:border-amber-300/25 hover:bg-[#141414]"

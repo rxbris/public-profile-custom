@@ -4,15 +4,16 @@ import { prisma } from "@/lib/db";
 import { isSameOrigin } from "@/lib/http";
 import { usernameSchema } from "@/lib/validators";
 import { notBannedWhere } from "@/lib/roles";
-import { secureCookies } from "@/lib/auth";
+import { secureCookies, verifySession } from "@/lib/auth";
 import { consumeRateLimit, hashKey, trustedClientIp } from "@/lib/rate-limit";
+import { deviceFromUserAgent, deviceSchema, isBotUserAgent, recordVisit } from "@/lib/visit-stats";
 
 /** Um cookie por perfil: visitar um perfil não impede de contar a visita em outro. */
 const viewedCookie = (profileId: string) => `bl_viewed_${profileId}`;
-const bodySchema = z.object({ username: usernameSchema });
+// device: computador, tablet ou celular pela mesma regra do layout (vem do navegador; sem ele, o user-agent).
+const bodySchema = z.object({ username: usernameSchema, device: deviceSchema.optional() });
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NO_IP_VIEWS_PER_HOUR = 120;
-const BOT_UA = /bot|crawl|spider|slurp|preview|facebookexternalhit|embed|curl|wget|python|headless|lighthouse/i;
 
 /**
  * Incrementa o contador de visualizações de forma atômica, no máximo uma vez a cada 24h por navegador
@@ -27,7 +28,7 @@ export async function POST(request: NextRequest) {
     where: { user: { username: { equals: body.data.username, mode: "insensitive" }, ...notBannedWhere() } },
     // Duplicatas antigas de caixa ("Admin"/"admin"): sempre o mesmo perfil que a página pública mostra.
     orderBy: { user: { createdAt: "asc" } },
-    select: { id: true, viewsCount: true },
+    select: { id: true, userId: true, viewsCount: true },
   });
   if (!profile) return NextResponse.json({ views: 0 }, { status: 404 });
 
@@ -38,7 +39,7 @@ export async function POST(request: NextRequest) {
   const readOnly = () =>
     NextResponse.json({ views: profile.viewsCount, counted: false }, { headers: { "Cache-Control": "no-store" } });
 
-  if (!sameOrigin || alreadyCounted || !ua || BOT_UA.test(ua)) return readOnly();
+  if (!sameOrigin || alreadyCounted || isBotUserAgent(ua)) return readOnly();
 
   const ip = await trustedClientIp();
   if (ip) {
@@ -54,6 +55,14 @@ export async function POST(request: NextRequest) {
     where: { id: profile.id },
     data: { viewsCount: { increment: 1 } },
     select: { viewsCount: true },
+  });
+  // Estatísticas: quem visitou (se estava logado) e de qual aparelho. O dono não entra.
+  const session = await verifySession();
+  await recordVisit({
+    profileId: profile.id,
+    ownerId: profile.userId,
+    visitorId: session?.userId ?? null,
+    device: body.data.device ?? deviceFromUserAgent(ua),
   });
 
   const response = NextResponse.json(

@@ -13,51 +13,9 @@ const TAGS = [
 ];
 
 /**
- * Quem criou o site. `full`: seção "Quem somos" da página inicial.
- * `compact`: bloco pequeno abaixo do player no card público.
+ * Quem criou o site: seção "Quem somos" da página inicial.
  */
-export function AboutCreator({ variant = "full", className }: { variant?: "full" | "compact"; className?: string }) {
-  if (variant === "compact") {
-    return (
-      <aside
-        aria-label={`Sobre o ${BRAND_NAME}`}
-        className={cn(
-          "mx-auto mt-4 flex w-[calc(100%-16px)] max-w-[668px] items-center gap-3.5 rounded-3xl border border-white/[0.06] bg-neutral-900/80 p-4 shadow-2xl",
-          className,
-        )}
-      >
-        {/* eslint-disable-next-line @next/next/no-img-element -- avatar externo do GitHub */}
-        <img
-          src={AVATAR}
-          alt="Foto de perfil do William no GitHub"
-          width={52}
-          height={52}
-          loading="lazy"
-          decoding="async"
-          className="size-[52px] shrink-0 rounded-full border border-white/10 object-cover"
-        />
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[15px] font-bold text-white">
-            William <span className="font-medium text-neutral-500">· criador do {BRAND_NAME}</span>
-          </p>
-          <p className="mt-0.5 text-xs text-neutral-400">
-            Projeto pessoal de um engenheiro de software intermediário apaixonado por games, feito para cada um ter uma bio com a sua cara.
-          </p>
-        </div>
-        <a
-          href={`https://github.com/${GITHUB_USER}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={`@${GITHUB_USER} no GitHub`}
-          title={`@${GITHUB_USER} no GitHub`}
-          className="flex size-10 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/[0.06] text-white transition hover:bg-white/10"
-        >
-          <GitHubIcon className="size-[18px]" aria-hidden />
-        </a>
-      </aside>
-    );
-  }
-
+export function AboutCreator({ className }: { className?: string }) {
   return (
     <div
       className={cn(

@@ -9,8 +9,12 @@ import { createChallenge, invalidateOpenChallenges, resendChallenge, verifyChall
 import { maskEmail, sendSecurityNotice } from "@/lib/email";
 import { consumeRateLimit, hashKey } from "@/lib/rate-limit";
 import { forgetTrustedDevices } from "@/lib/trusted-device";
+import { revalidateProfilePages } from "@/lib/revalidate";
+import { normalizeUsername, nextUsernameChangeAt, USERNAME_CHANGE_COOLDOWN_DAYS } from "@/lib/usernames";
+import { usernameStatus } from "@/lib/username-status";
 import {
   changeEmailSchema,
+  changeUsernameSchema,
   changePasswordSchema,
   confirmEmailChangeSchema,
   fieldErrorsOf,
@@ -240,7 +244,125 @@ export async function confirmEmailChange(input: unknown): Promise<ActionResult> 
   });
 }
 
-/** Reenvio dos códigos dos fluxos do painel (sempre da própria conta). */
+// ---------------------------------------------------------------------------
+// Nome de usuário: o do login E o do endereço do perfil (/<usuário>). Só vale com o código do e-mail.
+// ---------------------------------------------------------------------------
+
+export type UsernameCodeStep = AccountCodeStep & { newUsername: string };
+
+const usernamePayload = z.object({ newUsername: z.string(), oldUsername: z.string() });
+
+const formatDay = (d: Date) => new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: "America/Sao_Paulo" }).format(d);
+
+/** Mensagem de "ainda não pode trocar" (null = pode). */
+function usernameCooldownError(lastChangedAt: Date | null): string | null {
+  const next = nextUsernameChangeAt(lastChangedAt);
+  return next
+    ? `O nome de usuário só pode ser trocado a cada ${USERNAME_CHANGE_COOLDOWN_DAYS} dias. A próxima troca fica liberada em ${formatDay(next)}.`
+    : null;
+}
+
+export async function requestUsernameChange(input: unknown): Promise<ActionResult<UsernameCodeStep>> {
+  return runAction<UsernameCodeStep>("account action", async () => {
+    const session = await requireAuth();
+    const blocked = await limitedFor("unamechange", session.userId, REQUEST_LIMIT);
+    if (blocked) return { ok: false, error: blocked };
+
+    const parsed = changeUsernameSchema.safeParse(input);
+    if (!parsed.success) {
+      return { ok: false, error: "Verifique os campos destacados.", fieldErrors: fieldErrorsOf(parsed.error) };
+    }
+    const user = await prisma.user.findUnique({
+      where: { id: session.userId },
+      select: { ...accountSelect, usernameChangedAt: true },
+    });
+    if (!user) return { ok: false, error: "Sessão expirada. Faça login novamente." };
+    if (!user.email) return { ok: false, error: "Cadastre um e-mail na conta antes de trocar o nome de usuário." };
+    const cooldown = usernameCooldownError(user.usernameChangedAt);
+    if (cooldown) return { ok: false, error: cooldown };
+
+    const newUsername = normalizeUsername(parsed.data.newUsername);
+    if (newUsername === user.username) {
+      const msg = "Este já é o seu nome de usuário.";
+      return { ok: false, error: msg, fieldErrors: { newUsername: [msg] } };
+    }
+    // A própria conta pode trocar só a caixa ("Admin" → "admin"): ela mesma não conta como ocupada.
+    const status = await usernameStatus(newUsername, user.id);
+    if (!status.available) return { ok: false, error: status.message, fieldErrors: { newUsername: [status.message] } };
+
+    const ch = await createChallenge({
+      purpose: "USERNAME_CHANGE",
+      userId: user.id,
+      email: user.email,
+      username: user.username,
+      payload: { newUsername, oldUsername: user.username },
+    });
+    if (!ch.ok) return ch;
+    return { ok: true, data: { challengeId: ch.id, maskedEmail: maskEmail(user.email), newUsername } };
+  });
+}
+
+export async function confirmUsernameChange(input: unknown): Promise<ActionResult<{ username: string }>> {
+  return runAction<{ username: string }>("account action", async () => {
+    const session = await requireAuth();
+    const blocked = await limitedFor("unameconfirm", session.userId, CONFIRM_LIMIT);
+    if (blocked) return { ok: false, error: blocked };
+
+    const parsed = verifyCodeSchema.safeParse(input);
+    if (!parsed.success) return { ok: false, error: "Verifique o código.", fieldErrors: fieldErrorsOf(parsed.error) };
+
+    const v = await verifyChallenge(parsed.data.challengeId, parsed.data.code, {
+      purposes: ["USERNAME_CHANGE"],
+      userId: session.userId,
+    });
+    if (!v.ok) return v;
+    const { newUsername, oldUsername } = usernamePayload.parse(v.challenge.payload);
+
+    // Alguém pode ter pegado o nome nos minutos entre o pedido e o código.
+    const status = await usernameStatus(newUsername, session.userId);
+    if (!status.available) return { ok: false, error: `${status.message} Recomece com outro nome.` };
+
+    try {
+      // Trava contra corrida: só troca se o nome ainda for o de quando o código foi pedido e se nenhuma
+      // outra troca entrou nos últimos 30 dias (dois códigos pedidos juntos não viram duas trocas).
+      const now = new Date();
+      const cutoff = new Date(now.getTime() - USERNAME_CHANGE_COOLDOWN_DAYS * 24 * 60 * 60 * 1000);
+      const updated = await prisma.user.updateManyAndReturn({
+        where: {
+          id: session.userId,
+          username: oldUsername,
+          OR: [{ usernameChangedAt: null }, { usernameChangedAt: { lte: cutoff } }],
+        },
+        data: { username: newUsername, usernameChangedAt: now },
+        select: { email: true },
+      });
+      if (updated.length === 0) {
+        const current = await prisma.user.findUnique({ where: { id: session.userId }, select: { usernameChangedAt: true } });
+        return {
+          ok: false,
+          error: usernameCooldownError(current?.usernameChangedAt ?? null) ?? "O nome de usuário mudou no meio do caminho. Recomece.",
+        };
+      }
+      await invalidateOpenChallenges(session.userId);
+      await sendSecurityNotice(updated[0].email, "username_changed", newUsername);
+    } catch (err) {
+      if (err && typeof err === "object" && "code" in err && err.code === "P2002") {
+        return { ok: false, error: "Este nome de usuário acabou de ser usado por outra conta. Escolha outro." };
+      }
+      throw err;
+    }
+
+    // O endereço antigo deixa de existir e o novo passa a mostrar o perfil (e o título da aba).
+    revalidateProfilePages(oldUsername);
+    revalidateProfilePages(newUsername);
+    return {
+      ok: true,
+      data: { username: newUsername },
+      message: `Pronto! Agora você entra com ${newUsername} e o seu perfil fica em /${newUsername}.`,
+    };
+  });
+}
+
 /** "Esquecer dispositivos confiáveis": o próximo login com senha em qualquer navegador volta a pedir código. */
 export async function forgetMyTrustedDevices(): Promise<ActionResult> {
   return runAction("account action", async () => {
@@ -256,6 +378,7 @@ export async function forgetMyTrustedDevices(): Promise<ActionResult> {
   });
 }
 
+/** Reenvio dos códigos dos fluxos do painel (sempre da própria conta). */
 export async function resendAccountCode(challengeId: unknown): Promise<ActionResult> {
   return runAction("account action", async () => {
     const session = await requireAuth();
@@ -263,7 +386,7 @@ export async function resendAccountCode(challengeId: unknown): Promise<ActionRes
     if (!id.success) return { ok: false, error: "Código inválido. Recomece a operação." };
     const r = await resendChallenge(
       id.data,
-      { purposes: ["PASSWORD_CHANGE", "EMAIL_ADD", "EMAIL_CHANGE"], userId: session.userId },
+      { purposes: ["PASSWORD_CHANGE", "EMAIL_ADD", "EMAIL_CHANGE", "USERNAME_CHANGE"], userId: session.userId },
       session.username,
     );
     return r.ok ? { ok: true, message: r.message } : { ok: false, error: r.error };

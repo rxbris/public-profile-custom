@@ -125,8 +125,10 @@ test("tracksSaveSchema requires a file for new tracks and caps the playlist", as
     tracksSaveSchema.safeParse({ tracks: [{ id: null, title: "a", artist: "", audio: file, cover: null }], shuffleTracks: true }).success,
     true,
   );
-  const six = Array.from({ length: 6 }, () => ({ id: null, title: "", artist: "", audio: file }));
-  assert.equal(tracksSaveSchema.safeParse({ tracks: six, shuffleTracks: false }).success, false);
+  // O formato aceita até 6 (Premium); o limite de 2 sem Premium é conferido na ação, com a sessão.
+  const track = () => ({ id: null, title: "", artist: "", audio: file });
+  assert.equal(tracksSaveSchema.safeParse({ tracks: Array.from({ length: 6 }, track), shuffleTracks: false }).success, true);
+  assert.equal(tracksSaveSchema.safeParse({ tracks: Array.from({ length: 7 }, track), shuffleTracks: false }).success, false);
   assert.equal(
     tracksSaveSchema.safeParse({ tracks: [], shuffleTracks: false, profileId: "other" }).success,
     false,
