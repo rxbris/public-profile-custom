@@ -2,10 +2,13 @@ import type { NextConfig } from "next";
 
 const r2Domain = process.env.R2_PUBLIC_DOMAIN?.replace(/^https?:\/\//, "").replace(/\/$/, "");
 const isDev = process.env.NODE_ENV !== "production";
-// Endpoint do PUT direto no R2 (URL pré-assinada). Só a conta do site quando o ID existe no build.
-const r2UploadOrigin = process.env.R2_ACCOUNT_ID
-  ? `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`
-  : "https://*.r2.cloudflarestorage.com";
+// Endpoint do PUT direto no R2 (URL pré-assinada). O SDK põe o bucket na frente do domínio
+// (https://<bucket>.<conta>.r2.cloudflarestorage.com); bucket com ponto usa o domínio da conta e o
+// bucket no caminho. Os dois ficam liberados, só para a conta do site quando o ID existe no build.
+const r2Account = process.env.R2_ACCOUNT_ID?.trim().toLowerCase();
+const r2UploadOrigins = r2Account
+  ? [`https://${r2Account}.r2.cloudflarestorage.com`, `https://*.${r2Account}.r2.cloudflarestorage.com`]
+  : ["https://*.r2.cloudflarestorage.com"];
 
 /** O que cada área do site precisa de terceiros. Nada além do necessário em cada rota. */
 type CspScope = {
@@ -45,7 +48,7 @@ function contentSecurityPolicy(scope: CspScope): string {
     "connect-src": [
       "'self'",
       ...(scope.lanyard ? ["https://api.lanyard.rest", "wss://api.lanyard.rest"] : []),
-      r2UploadOrigin,
+      ...r2UploadOrigins,
       r2,
       ...(isDev ? ["ws:", "wss:"] : []),
     ],
