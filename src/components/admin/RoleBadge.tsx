@@ -1,4 +1,5 @@
-import { Crown, Gem, ShieldHalf, User } from "lucide-react";
+import { Crown, ShieldHalf, User } from "lucide-react";
+import { PremiumIcon } from "@/components/icons/WidgetIcons";
 import { ROLE_LABELS, type Role } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 
@@ -38,7 +39,7 @@ export function RoleBadge({
       )}
       {memberPremium && (
         <span className={cn(chip, PREMIUM_STYLE, className)}>
-          <Gem className="size-3" aria-hidden />
+          <PremiumIcon className="size-3" aria-hidden />
           Premium
         </span>
       )}

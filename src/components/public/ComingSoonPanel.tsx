@@ -1,4 +1,4 @@
-import { Gamepad2, Trophy } from "lucide-react";
+import { GamesIcon, StatsIcon } from "@/components/icons/WidgetIcons";
 import { cn } from "@/lib/utils";
 import { cardSurfaceStyle, type CardSurface } from "@/lib/card-surface";
 
@@ -16,7 +16,7 @@ export function ComingSoonPanel({
   className?: string;
 }) {
   const stats = kind === "stats";
-  const Icon = stats ? Trophy : Gamepad2;
+  const Icon = stats ? StatsIcon : GamesIcon;
 
   return (
     <aside

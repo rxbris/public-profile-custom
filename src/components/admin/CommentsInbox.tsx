@@ -2,7 +2,8 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Inbox, Loader2, MessageSquare, Trash2 } from "lucide-react";
+import { Check, Inbox, Loader2, Trash2 } from "lucide-react";
+import { CommentsIcon } from "@/components/icons/WidgetIcons";
 import { reviewComment, setCommentsEnabled } from "@/actions/premium";
 import { formatCommentDate, type InboxComment } from "@/lib/comments";
 import { DEFAULT_AVATAR } from "@/lib/media-rules";
@@ -138,7 +139,7 @@ export default function CommentsInbox({
           {view === "pending" ? (
             <Inbox className="size-8 text-neutral-600" aria-hidden />
           ) : (
-            <MessageSquare className="size-8 text-neutral-600" aria-hidden />
+            <CommentsIcon className="size-8 text-neutral-600" aria-hidden />
           )}
           <p className="text-sm text-neutral-300">
             {view === "pending" ? "Nenhum recado esperando." : "Nenhum recado aprovado ainda."}

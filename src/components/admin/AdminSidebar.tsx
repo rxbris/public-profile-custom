@@ -16,8 +16,8 @@ import {
   Menu,
   Music2,
   X,
-  Gem,
 } from "lucide-react";
+import { PremiumIcon } from "@/components/icons/WidgetIcons";
 import { PLATFORM_LABELS, SocialIcon } from "@/components/icons/SocialIcons";
 import { ADMIN_SECTIONS, canSeeSection, sectionFlags, useAdminTab, type SectionId } from "./AdminTabs";
 import type { Role } from "@/lib/roles";
@@ -248,7 +248,7 @@ function SidebarBody({
                 </span>
               )}
               {sectionFlags(id).premium && !premium && (
-                <Gem className="size-3.5 text-amber-300/80" aria-label="Premium" />
+                <PremiumIcon className="size-3.5 text-amber-300/80" aria-label="Premium" />
               )}
               {"permission" in ADMIN_SECTIONS.find((s) => s.id === id)! && (
                 <span className="rounded-full border border-fuchsia-300/25 bg-fuchsia-300/10 px-2 py-0.5 text-[10px] font-medium tracking-wide text-fuchsia-200 uppercase">

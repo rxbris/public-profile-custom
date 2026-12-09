@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, useState, useTransition, type FormEvent, type ReactNode } from "react";
-import { Ban, Check, Gem, Loader2, Lock, Search, ShieldHalf, Sparkles, Trash2, Undo2, UserPlus } from "lucide-react";
+import { Ban, Check, Loader2, Lock, Search, ShieldHalf, Sparkles, Trash2, Undo2, UserPlus } from "lucide-react";
+import { PremiumIcon } from "@/components/icons/WidgetIcons";
 import {
   banUser,
   createUser,
@@ -358,7 +359,7 @@ function UserRow({ user, viewerRole }: { user: AdminUserRow; viewerRole: Role })
           )}
           {perms.premium && (
             <ToggleButton active={mode === "premium"} tone="amber" disabled={pending} onClick={() => open("premium")}>
-              <Gem className="size-3.5" aria-hidden />
+              <PremiumIcon className="size-3.5" aria-hidden />
               Premium
             </ToggleButton>
           )}

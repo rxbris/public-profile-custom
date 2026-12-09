@@ -5,7 +5,6 @@ import {
   Check,
   ChevronDown,
   FolderPen,
-  Gem,
   WandSparkles,
   ImageUp,
   Info,
@@ -18,6 +17,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { PremiumIcon } from "@/components/icons/WidgetIcons";
 import { discardStagedUpload, saveMediaChanges, saveTracks } from "@/actions/admin";
 import { MB, acceptFor, maxBytesFor, mimeOfFile } from "@/lib/media-rules";
 import { cn, formatTime } from "@/lib/utils";
@@ -521,7 +521,7 @@ export default function MediaManager({
                 title="A auréola dourada é um recurso Premium"
                 className="flex items-center gap-1.5 text-[11px] text-neutral-500 transition hover:text-amber-200"
               >
-                <Gem className="size-3 text-amber-300" aria-hidden />
+                <PremiumIcon className="size-3 text-amber-300" aria-hidden />
                 Auréola · Premium
               </button>
             )

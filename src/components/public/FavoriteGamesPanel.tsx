@@ -1,4 +1,4 @@
-import { Gamepad2 } from "lucide-react";
+import { GamesIcon } from "@/components/icons/WidgetIcons";
 import { cardSurfaceStyle, type CardSurface } from "@/lib/card-surface";
 import { gameKey, gameUrl, type FavoriteGame } from "@/lib/games";
 import { cn } from "@/lib/utils";
@@ -24,7 +24,7 @@ export function FavoriteGamesPanel({
     >
       <header className="flex items-center gap-2.5">
         <span className="flex size-9 items-center justify-center rounded-xl bg-white/[0.06]">
-          <Gamepad2 className="size-[18px] text-amber-300" aria-hidden />
+          <GamesIcon className="size-[18px] text-amber-300" aria-hidden />
         </span>
         <div className="min-w-0">
           <h2 className="truncate text-[15px] font-bold text-white">Jogos favoritos</h2>

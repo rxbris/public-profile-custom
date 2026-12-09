@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useSyncExternalStore, type ReactNode } from "react";
-import { Gamepad2, Gem, History, ImageIcon, LayoutGrid, LayoutTemplate, Link2, MessageSquare, ShieldCheck, UserRound } from "lucide-react";
+import { History, ImageIcon, LayoutGrid, LayoutTemplate, Link2, ShieldCheck, UserRound } from "lucide-react";
+import { CommentsIcon, GamesIcon, PremiumIcon } from "@/components/icons/WidgetIcons";
 import { can, type Permission, type Role } from "@/lib/roles";
 
 /**
@@ -17,10 +18,10 @@ export const ADMIN_SECTIONS = [
   { id: "midia", label: "Mídia", icon: ImageIcon },
   { id: "identidade", label: "Identidade", icon: UserRound },
   { id: "redes", label: "Redes", icon: Link2 },
-  { id: "jogos", label: "Jogos", icon: Gamepad2 },
-  { id: "comentarios", label: "Comentários", icon: MessageSquare, premium: true },
+  { id: "jogos", label: "Jogos", icon: GamesIcon },
+  { id: "comentarios", label: "Comentários", icon: CommentsIcon, premium: true },
   { id: "layout", label: "Layout", icon: LayoutTemplate, premium: true, beta: true },
-  { id: "premium", label: "Premium", icon: Gem },
+  { id: "premium", label: "Premium", icon: PremiumIcon },
 ] as const;
 
 export type SectionId = (typeof ADMIN_SECTIONS)[number]["id"];

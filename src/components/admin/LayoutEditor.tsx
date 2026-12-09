@@ -6,18 +6,15 @@ import {
   Columns3,
   EyeOff,
   FlaskConical,
-  Gamepad2,
-  MessageSquare,
   Monitor,
-  Music2,
   RectangleHorizontal,
   RectangleVertical,
   RotateCcw,
   Smartphone,
   Tablet,
-  Trophy,
   type LucideIcon,
 } from "lucide-react";
+import { CommentsIcon, GamesIcon, PlayerIcon, StatsIcon } from "@/components/icons/WidgetIcons";
 import { saveProfileLayout } from "@/actions/premium";
 import {
   CARD_PART_LABELS,
@@ -614,7 +611,7 @@ function DropZone({
   );
 }
 
-const WIDGET_ICONS = { player: Music2, stats: Trophy, games: Gamepad2, comments: MessageSquare } as const;
+const WIDGET_ICONS = { player: PlayerIcon, stats: StatsIcon, games: GamesIcon, comments: CommentsIcon } as const;
 
 /** O desenho de cada peça: um resumo visual do elemento do perfil (não um ícone de alça). */
 function TileFace({ widget, layout, compact = false }: { widget: WidgetId; layout: ProfileLayout; compact?: boolean }) {

@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Gem } from "lucide-react";
+import { PremiumIcon } from "@/components/icons/WidgetIcons";
 import { useAdminTab } from "./AdminTabs";
 import { primaryButton } from "./ui";
 
@@ -21,7 +21,7 @@ export function PremiumGate({ premium, feature, children }: { premium: boolean; 
       <div className="absolute inset-0 flex items-start justify-center pt-28 sm:pt-36">
         <div className="mx-4 max-w-sm rounded-3xl border border-amber-300/25 bg-neutral-950/90 p-6 text-center shadow-2xl shadow-black/60 backdrop-blur-md">
           <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-amber-300/10">
-            <Gem className="size-6 text-amber-300" aria-hidden />
+            <PremiumIcon className="size-6 text-amber-300" aria-hidden />
           </span>
           <h3 className="mt-4 font-heading text-xl font-semibold text-white">{feature} é Premium</h3>
           <p className="mt-2 text-sm text-neutral-400">

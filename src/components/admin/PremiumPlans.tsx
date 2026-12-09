@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { CommentsIcon, GamesIcon, PremiumIcon } from "@/components/icons/WidgetIcons";
 import {
   ArrowRight,
   ChartColumn,
@@ -9,12 +10,9 @@ import {
   CircleCheck,
   Crown,
   FlaskConical,
-  Gamepad2,
-  Gem,
   Infinity as InfinityIcon,
   LayoutTemplate,
   Loader2,
-  MessageSquare,
   Music,
   Sparkles,
 } from "lucide-react";
@@ -59,11 +57,11 @@ const LIFETIME_EXTRAS = [
 ] as const;
 
 /** Recursos Premium que já dá para usar, com atalho para a aba de cada um. */
-const FEATURES: { tab: SectionId; title: string; text: string; icon: typeof Gem; beta?: boolean }[] = [
+const FEATURES: { tab: SectionId; title: string; text: string; icon: typeof PremiumIcon; beta?: boolean }[] = [
   { tab: "inicio", title: "Estatísticas completas", text: "Quem visitou, aparelhos e cliques por link.", icon: ChartColumn },
   { tab: "midia", title: "Playlist maior", text: "Até 6 músicas no player (2 no grátis).", icon: Music },
-  { tab: "jogos", title: "Jogos favoritos", text: "Até 6 jogos na vitrine (2 no grátis).", icon: Gamepad2 },
-  { tab: "comentarios", title: "Mural de comentários", text: "Você aprova cada recado.", icon: MessageSquare },
+  { tab: "jogos", title: "Jogos favoritos", text: "Até 6 jogos na vitrine (2 no grátis).", icon: GamesIcon },
+  { tab: "comentarios", title: "Mural de comentários", text: "Você aprova cada recado.", icon: CommentsIcon },
   { tab: "layout", title: "Layout do perfil", text: "Arrume os blocos do seu jeito.", icon: LayoutTemplate, beta: true },
 ];
 
@@ -170,7 +168,7 @@ export default function PremiumPlans({ premium, billing }: { premium: boolean; b
         aside={
           premium ? (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/30 bg-amber-300/10 px-3 py-1.5 text-xs font-medium text-amber-200">
-              <Gem className="size-3.5" aria-hidden />
+              <PremiumIcon className="size-3.5" aria-hidden />
               Você já é Premium
             </span>
           ) : undefined

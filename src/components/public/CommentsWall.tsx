@@ -1,4 +1,4 @@
-import { MessageSquare } from "lucide-react";
+import { CommentsIcon } from "@/components/icons/WidgetIcons";
 import { cardSurfaceStyle, type CardSurface } from "@/lib/card-surface";
 import { formatCommentDate, type PublicComment } from "@/lib/comments";
 import { DEFAULT_AVATAR } from "@/lib/media-rules";
@@ -33,7 +33,7 @@ export function CommentsWall({
     >
       <header className="flex items-center gap-2.5">
         <span className="flex size-9 items-center justify-center rounded-xl bg-white/[0.06]">
-          <MessageSquare className="size-[18px] text-amber-300" aria-hidden />
+          <CommentsIcon className="size-[18px] text-amber-300" aria-hidden />
         </span>
         <div className="min-w-0">
           <h2 id="mural-titulo" className="truncate text-[15px] font-bold text-white">

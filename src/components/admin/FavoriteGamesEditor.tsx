@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import { ArrowDown, ArrowUp, Gamepad2, Gem, Loader2, Plus, Search, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Loader2, Plus, Search, X } from "lucide-react";
+import { GamesIcon, PremiumIcon } from "@/components/icons/WidgetIcons";
 import { saveFavoriteGames, searchGames } from "@/actions/premium";
 import { FREE_FAVORITE_GAMES, MAX_FAVORITE_GAMES, favoriteGamesLimit, gameKey, type FavoriteGame, type GameSearchResult, type GameSource } from "@/lib/games";
 import { shift } from "@/lib/profile-layout";
@@ -155,7 +156,7 @@ export default function FavoriteGamesEditor({ initial, premium }: { initial: Fav
           </div>
           {games.length === 0 ? (
             <div className="flex flex-col items-center gap-2 py-10 text-center text-sm text-neutral-500">
-              <Gamepad2 className="size-8 text-neutral-600" aria-hidden />
+              <GamesIcon className="size-8 text-neutral-600" aria-hidden />
               Busque um jogo e toque nele para adicionar.
             </div>
           ) : (
@@ -204,7 +205,7 @@ function PremiumHint() {
   const [, setTab] = useAdminTab();
   return (
     <p className="-mt-2 mb-6 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl border border-amber-300/20 bg-amber-300/[0.05] px-4 py-3 text-sm text-amber-100/90">
-      <Gem className="size-4 shrink-0 text-amber-300" aria-hidden />
+      <PremiumIcon className="size-4 shrink-0 text-amber-300" aria-hidden />
       No plano grátis a vitrine tem até {FREE_FAVORITE_GAMES} jogos. Com o Premium, até {MAX_FAVORITE_GAMES}.
       <button type="button" onClick={() => setTab("premium")} className="font-medium text-amber-300 underline-offset-4 hover:underline">
         Conhecer o Premium
@@ -219,7 +220,7 @@ function GameThumb({ url }: { url: string | null }) {
     <img src={url} alt="" referrerPolicy="no-referrer" className="h-9 w-[77px] shrink-0 rounded-lg object-cover" />
   ) : (
     <span className="flex h-9 w-[77px] shrink-0 items-center justify-center rounded-lg bg-white/[0.06]">
-      <Gamepad2 className="size-4 text-neutral-500" aria-hidden />
+      <GamesIcon className="size-4 text-neutral-500" aria-hidden />
     </span>
   );
 }

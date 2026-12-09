@@ -3,7 +3,6 @@
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import {
   Eye,
-  Gem,
   Loader2,
   Monitor,
   MousePointerClick,
@@ -12,6 +11,7 @@ import {
   Tablet,
   Users,
 } from "lucide-react";
+import { PremiumIcon } from "@/components/icons/WidgetIcons";
 import { getMyVisitStats } from "@/actions/premium";
 import { PLATFORM_LABELS, SocialIcon } from "@/components/icons/SocialIcons";
 import { NoticeLine } from "@/components/admin/AdminControls";
@@ -239,7 +239,7 @@ function RangePicker({
           >
             {n} dias
             {locked && (
-              <Gem className="size-3 text-amber-300" aria-label="Premium" />
+              <PremiumIcon className="size-3 text-amber-300" aria-label="Premium" />
             )}
           </button>
         );
