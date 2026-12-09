@@ -47,6 +47,26 @@ type LanyardData = {
   activities: LanyardActivity[];
 };
 
+const DISCORD_STATUSES: readonly string[] = ["online", "idle", "dnd", "offline"];
+
+/**
+ * A Lanyard às vezes responde incompleto (conta que não está no servidor da Lanyard, mensagem vazia do
+ * socket, campo novo/ausente). Sem usuário ou status válidos vira "sem dados"; listas ausentes viram
+ * vazias. Assim o perfil nunca quebra por causa da resposta de um serviço de fora.
+ */
+function toLanyardData(raw: unknown): LanyardData | null {
+  if (!raw || typeof raw !== "object") return null;
+  const d = raw as Partial<LanyardData>;
+  if (!d.discord_user || typeof d.discord_user !== "object" || typeof d.discord_user.id !== "string") return null;
+  if (typeof d.discord_status !== "string" || !DISCORD_STATUSES.includes(d.discord_status)) return null;
+  return {
+    ...(d as LanyardData),
+    activities: Array.isArray(d.activities) ? d.activities : [],
+    listening_to_spotify: d.listening_to_spotify === true && !!d.spotify,
+    spotify: d.spotify ?? null,
+  };
+}
+
 type Props = {
   discordUserId: string | null;
   /** ISO da última vez visto online, vindo do banco (atualizado por /api/presence e pelo cron). */
@@ -193,8 +213,8 @@ function useLanyard(userId: string | null): LanyardData | null {
     const fetchRest = async () => {
       try {
         const res = await fetch(`https://api.lanyard.rest/v1/users/${userId}`, { cache: "no-store" });
-        const json = (await res.json()) as { success: boolean; data?: LanyardData };
-        if (!cancelled) setData(json.success && json.data ? json.data : null);
+        const json = (await res.json()) as { success?: boolean; data?: unknown };
+        if (!cancelled) setData(json.success ? toLanyardData(json.data) : null);
       } catch {
         // Mantém o último estado conhecido; o socket ou o próximo polling corrigem.
       }
@@ -227,7 +247,7 @@ function useLanyard(userId: string | null): LanyardData | null {
         } else if (msg.op === 0 && (msg.t === "INIT_STATE" || msg.t === "PRESENCE_UPDATE") && msg.d) {
           clearTimeout(fallbackTimer);
           stopPolling();
-          if (!cancelled) setData(msg.d as LanyardData);
+          if (!cancelled) setData(toLanyardData(msg.d));
         }
       };
 
